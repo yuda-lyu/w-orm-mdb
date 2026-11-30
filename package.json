@@ -1,13 +1,13 @@
 {
   "name": "w-orm-mdb",
-  "version": "1.0.94",
+  "version": "1.0.95",
   "main": "dist/w-orm-mdb.umd.js",
   "dependencies": {
-    "w-orm-reladb": "^1.1.68",
-    "wsemi": "^1.9.87"
+    "w-orm-reladb": "^1.1.69",
+    "wsemi": "^1.9.89"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.32"
+    "w-package-tools": "^1.1.33"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
