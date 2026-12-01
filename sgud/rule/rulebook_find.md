@@ -40,6 +40,7 @@
 - **已移除**:`$not`/`Op.not`(欄位層與文件層)與其整體取反遞迴(`castNot`)、`$nor`、`$regex`/`$options`、Symbol `Op` 鍵與其對照表(`MAP_OP_SYM`)、陣列值即 `$in`、RegExp 值、頂層 `$not` 保留功能(Q2)。否定語境因此只剩 `$ne`、`$nin`。
 - 衍生之序號條件**併入同一物件**(欄位 `wi` 之運算子物件;不增巢狀層,外審 sol F02),同運算子重複才另以字串鍵 `$and` 置放,不併入呼叫端之 `$and`;邏輯陣列之元素其主鍵條件皆化簡掉者以恆真之序號條件代替空物件(外審 sol F01);序號條件見 R-WL-03;不產生 literal。
 - 邏輯走訪:`$and`/`$or`(陣列)沿用當前語境;其餘子樹原樣。非物件與非一般物件原樣返回(不可能到達,交 cvFind 拒收)。
+- **一般物件之判定為 wsemi `isPlainObj`**(第 789 項起之單一出處,dspec〈輸入參數之檢測機制〉表 O1;原 `src/pk.mjs` 之自寫 `isPlainObj` 已刪除、不再匯出,`castObj` 與 `isOpObj` 兩處改用之):原型為 `Object.prototype`、`null` 或他 realm 之原生 Object 原型者為一般物件;判型拋錯者(已撤銷之 Proxy、`getPrototypeOf` 陷阱拋錯)為非一般物件,原樣返回而不拋錯。與原自寫版之差異只在單獨呼叫 `castPkFind` 時可見:他 realm 之一般物件原被當成非一般物件(作為 find 原樣返回;作為主鍵欄之運算子物件被當成無效主鍵值,`$ne` 因而變成肯定語境之不命中),判型拋錯原拋 `TypeError`;經公開 API 時輸入為 cvOrmFind 之 null 原型複本(R-WL-00),兩者皆不會出現,select/delAll 之結果不變。盤點:`rg -n "function isPlainObj|isPlainObj\(v\)" src/` → 0。
 - 非運算子物件(`{}`)作為條件值視為無效主鍵值,不得使主鍵條件消失(保留之防線:cvOrmFind 已拒空運算子物件,castPkFind 單獨被呼叫時仍 fail-closed)。
 
 ### R-FIND-04 語意(由 cvFind 決定;本套件之差異)
@@ -80,7 +81,7 @@
 | R-FIND-01 之過濾表只納入 Jet 實有之欄 | `test/unit-find-keys.test.mjs`〈model有而資料表無之欄〉(new:ST1–4) |
 | R-FIND-02(入口、快照) | `test/unit-find-keys.test.mjs`(new:CY 循環參照/共用子物件/深層 getter;new:RV4–7 函數、陣列元素讀值拋錯、已撤銷之 Proxy;new:RV10–12 Date/RegExp 內部值) |
 | R-FIND-03(單趟走訪、主鍵欄 `$not`、深層邏輯、`opt.pk`、`$options`) | `test/unit-find-pk.test.mjs`(複審 A、B、C、D 組與 new:NL)、`test/unit-find-intpk.test.mjs`(整數主鍵且 `opt.pk` 非 `id`)、`test/unit-find-keys.test.mjs`(new:RV1–3 包裝物件與 Proxy、new:RV8–9 `$options`、new:OK1–2 `opt.pk` 非 model 屬性、new:PK10) |
-| R-PK-05 之 castPkFind 純函數形狀 | `test/unit-pkvariant.test.mjs`〈normPk純函數〉之 castPkFind 四條(含單趟走訪) |
+| R-PK-05 之 castPkFind 純函數形狀 | `test/unit-pkvariant.test.mjs`〈normPk純函數〉之 castPkFind 五條(含單趟走訪;第 789 項增一般物件之判定:他 realm 之一般物件照常走訪、已撤銷之 Proxy 原樣返回不拋錯、`pk.mjs` 不再匯出自寫版) |
 
 - 每列 `{key, find, exp, rej?, wopt?}`,`exp` 為命中之主鍵(排序後逗號串接)、`''` 為無命中、`'REJECT'` 為應拒收;每列斷言:select 命中 = `exp`;delAll 於種子之新複本恰刪 `exp`,`n` = `nDeleted` = 實刪列數;應 reject 者兩函數皆 reject、資料表不變、各發一次 `error` 事件,給 `rej` 者訊息須符合(核對拒收原因);非 reject 者不發 `error` 事件。
 - 案例 key 沿用審計矩陣(`tmp/audit02/probe/cases.mjs` 主矩陣、`review/rv-cases*.mjs` 加 `rv`/`rv2` 前綴、`review/q1-intpk.mjs` 加 `int` 前綴);本輪新增者以 `new` 前綴。
@@ -165,7 +166,7 @@
 |---|---|
 | R-WL-04 之 1、2(案例表 255 案逐案) | `test/unit-find-wl1~4.test.mjs`(共用層 `test/unit-find-wl-setup.mjs`;資產 `test/assets/worm_wl_def.mdb`、`test/assets/models/tw.js`,`node toolg/genTestMdbAssets.mjs worm_wl_def.mdb` 產生) |
 | R-WL-04 之 3(專屬) | `test/unit-find-wlx.test.mjs`:案例表契約事實(ids.mdb 覆寫鍵、need.maxIn)、壞 find 先於載入 model/開檔、option.instance、useStable:false 並行、`$in/$nin` 2000/2001、`$or/$and` 999/1000、castPkFind 輸出在白名單內、檢查之值即使用之值 |
-| R-WL-03 castPkFind 純函數形狀 | `test/unit-pkvariant.test.mjs`〈normPk純函數〉之 castPkFind 四條(字串鍵 `$and`、Symbol 鍵不辨識、單趟走訪、非運算子物件) |
+| R-WL-03 castPkFind 純函數形狀 | `test/unit-pkvariant.test.mjs`〈normPk純函數〉之 castPkFind 五條(字串鍵 `$and`、Symbol 鍵不辨識、單趟走訪、非運算子物件、一般物件之判定為 wsemi `isPlainObj`〔第 789 項〕) |
 | 已移除功能之 reject 與可攜寫法(原 1.0.36 接受案翻轉) | `unit-find-basic`(F、V、O 組)、`unit-find-ops`(R、N、NP、L、X 組)、`unit-find-pk`(rv:A~D)、`unit-find-intpk`、`unit-find-keys`(S、K、PK、SK、SY、LN、NE、CY、RV、ST 組)、`unit-pkvariant`、`unit-basic`、`unit-delall`;註解標「1.0.36」者為原行為,以 `P` 結尾之 key 為白名單內之可攜寫法 |
 
 

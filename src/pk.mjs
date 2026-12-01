@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
 
 
@@ -182,24 +183,6 @@ function genInnerKeys(attrs) {
 
 
 /**
- * 是否為一般物件: 原型為Object.prototype或null
- *
- * 註: 查詢條件之判定與走訪不得用wsemi之isobj與lodash之each/keys: 具數值length之物件會被當成陣列樣迭代,
- * Symbol鍵與不可列舉之鍵會被丟棄, 條件因而變成{}而使delAll刪光全表(見CLAUDE_rulebook.md之R-FIND-02)
- *
- * @param {*} v 輸入任意值
- * @returns {Boolean} 回傳是否為一般物件
- */
-function isPlainObj(v) {
-    if (v === null || typeof v !== 'object') {
-        return false
-    }
-    let p = Object.getPrototypeOf(v)
-    return p === Object.prototype || p === null
-}
-
-
-/**
  * 設定自有屬性, 以defineProperty建構, 令鍵為__proto__時亦為自有鍵而不改原型(交cvFind拒收)
  *
  * @ignore
@@ -211,6 +194,10 @@ function putProp(o, k, v) {
 
 /**
  * 物件是否為運算子物件(一般物件且含任一$開頭之鍵或Symbol鍵); 否則視為一般值(如{}), 屬無效主鍵值
+ *
+ * 註: 一般物件之判定一律用wsemi之isPlainObj(第789項起, 原自寫版已刪除; 只看原型: Object.prototype、null或他realm之原生Object原型, 判型拋錯者為false而不拋錯);
+ * 查詢條件之判定與走訪不得用wsemi之isobj與lodash之each/keys: 具數值length之物件會被當成陣列樣迭代,
+ * Symbol鍵與不可列舉之鍵會被丟棄, 條件因而變成{}而使delAll刪光全表(見CLAUDE_rulebook.md之R-FIND-02)
  *
  * @ignore
  */
@@ -448,7 +435,6 @@ export {
     normPk,
     kFast,
     genInnerKeys,
-    isPlainObj,
     castPkFind,
     fillPkSlots
 }

@@ -1,6 +1,7 @@
 /* eslint-disable no-new-wrappers */ //本檔刻意以new String、new Number建構包裝物件, 驗證主鍵之拆包處置
 import fs from 'fs'
 import path from 'path'
+import vm from 'vm'
 import assert from 'assert'
 import Sequelize from 'sequelize'
 import wo from '../src/WOrmMdb.mjs'
@@ -195,6 +196,41 @@ describe('WOrmMdb pkvariant normPk純函數', function() {
         assert.strict.deepStrictEqual(cpf({ id: 'k2' }, 'str', null), { id: 'k2' }, 'pk為null(model無此屬性)時不辨識主鍵條件, 交cvFind以嚴格鍵拒收')
         assert.strict.deepStrictEqual(cpf({ id: { $regex: 'k', $gte: 5 } }), { id: { $regex: 'k', $gte: '5' } }, '白名單外運算子不辨識, 留於原欄交cvFind拒收')
         assert.strict.deepStrictEqual(cpf({ $not: { id: 'k2' } }), { $not: { id: 'k2' } }, '$not不再辨識(已移除), 原樣交cvFind拒收')
+    })
+
+    it('castPkFind: 一般物件之判定為wsemi之isPlainObj(第789項): 他realm之一般物件照常走訪, 判型拋錯者原樣返回不拋錯', function() {
+        //spec: dspec〈輸入參數之檢測機制〉表O1「一般物件」(原型為Object.prototype或null; wsemi isPlainObj另含他realm之原生Object原型, 判型拋錯回false而不拋錯);
+        //R-FIND-03「非物件與非一般物件原樣返回(交cvFind拒收)」; 原自寫版(src/pk.mjs)以本realm之Object.prototype判定且判型拋錯即拋出, 第789項改用wsemi後刪除
+        //註: 經公開API時castPkFind之輸入為cvOrmFind之null原型複本(R-WL-00), 不會出現他realm物件與Proxy; 以下為單獨呼叫本函數時之行為
+        let io = (v) => {
+            return v === 'k2' ? [0] : []
+        }
+        let cpf = (find) => {
+            let r = pk.castPkFind(find, 'id', 'str', 'W')
+            pk.fillPkSlots(r.slots, io)
+            return r.find
+        }
+        assert.strict.ok(!('isPlainObj' in pk), 'pk.mjs不再匯出自寫之isPlainObj(單一出處為wsemi)')
+        //他realm(vm新context)之一般物件: 條件照常改寫, 不當成非一般物件原樣返回
+        let xf = vm.runInNewContext('({ id: "k2" })')
+        assert.strict.deepStrictEqual(cpf(xf), { W: { $in: [0] } }, '他realm之一般物件為條件, 主鍵等值改寫為序號條件')
+        //他realm之運算子物件: $ne照常改寫為$nin, 不當成無效主鍵值(肯定語境不命中而使$ne變成恆假)
+        let xo = vm.runInNewContext('({ $ne: "k2" })')
+        assert.strict.deepStrictEqual(cpf({ id: xo }), { W: { $nin: [0] } }, '他realm之運算子物件仍為運算子物件')
+        //已撤銷之Proxy作為find: 判型拋錯, isPlainObj回false, 依R-FIND-03原樣返回(交cvFind拒收)而不拋錯
+        //(斷言以assert.ok加固定訊息, 不讓斷言程式inspect已撤銷之Proxy)
+        let { proxy: rv, revoke } = Proxy.revocable({ id: 'k2' }, {})
+        revoke()
+        let r1
+        let e1 = null
+        try {
+            r1 = cpf(rv)
+        }
+        catch (e) {
+            e1 = e
+        }
+        assert.strict.ok(e1 === null, 'find為已撤銷之Proxy時不拋錯')
+        assert.strict.ok(r1 === rv, 'find為已撤銷之Proxy時原樣返回(交cvFind拒收)')
     })
 
     it('castPkFind: 單趟走訪, 每個條件值只讀一次', function() {
