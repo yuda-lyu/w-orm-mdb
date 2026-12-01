@@ -1,9 +1,9 @@
 {
   "name": "w-orm-mdb",
-  "version": "1.0.97",
+  "version": "1.0.98",
   "main": "dist/w-orm-mdb.umd.js",
   "dependencies": {
-    "w-orm-reladb": "^1.1.70",
+    "w-orm-reladb": "^1.1.71",
     "wsemi": "^1.9.91"
   },
   "devDependencies": {
