@@ -7,6 +7,7 @@
 ### R-DATE-00 單一擁有者與站點全集
 
 - **判定**由純函數模組 `src/dateRange.mjs`(無 I/O,定位同 `pk.mjs`)單一擁有:`YEAR_MIN=100`、`YEAR_MAX=9999`、`inJetDate`、`normDates`。其他模組不得另寫「何謂可寫入 Jet 的日期」之判定。
+- **曆法不自寫**(第 846 項,2026-12-04,使用者裁示「日期處理優先用 wsemi 之日期函數,不在各套件自寫曆法運算」;主控 dspec〈自有套件之共用依賴宣告〉二):字串之年月日時分秒是否存在(格里曆閏年、不依主機時區)由 wsemi `isday`(純日期)、`istime`(無時區日期時間,及含 `Z`/偏移字串之牆鐘部分)判定;本模組只擁有「Jet 可存放之年範圍 100–9999」與各值型別之處置。原自寫之 `chkFields`(閏年與月日數)已刪除,行為不變(窮舉對拍 0 差)。`new Date(含偏移之 ISO 字串)` 之瞬間解析與 `getCmd.mjs` `escVal` 之本地分量序列化非曆法運算,wsemi 無對應函數,維持原寫法。
 - 站點:①寫入前整批預檢 3 處(`insert`、`insertBulk`、`save`,皆在 `procPk` 之後、任何 `jet.run` 之前;`WOrmMdb.mjs` 內的 `chkDates`);②`escVal`(`getCmd.mjs`)Date 分支的最後一道防線(同一 `inJetDate`)。
 - 盤點(行號會漂移,以指令為準):`rg -n "dateRange" src/` → 只可命中 `src/WOrmMdb.mjs`(import + `chkDates`)與 `src/getCmd.mjs`(import);`rg -n "getFullYear" src/` → 只可命中 `src/dateRange.mjs`(判定)與 `src/getCmd.mjs`(序列化);`rg -n "chkDates\(" src/WOrmMdb.mjs` → 定義 + insert + insertBulk + save 共 4 處。
 
@@ -41,9 +42,9 @@
 | 值 | 處置 |
 |---|---|
 | Date(任何欄位,含寫入 STRING 等非 DATE 欄) | 見 R-DATE-01;Invalid Date 同拒 |
-| 字串,DATE/DATEONLY 欄,**無時區日期時間** `yyyy-MM-ddTHH:mm:ss` 或其**空格分隔**形式(小數秒任意位;即 `select` 回傳形式)(**O1**) | 驗曆法(月 1–12、日依月與閏年、時 0–23、分秒 0–59)與年 ∈ [100, 9999],通過者正規化為牆上時間字串 `yyyy-MM-dd HH:mm:ss`(**小數秒捨去**,Jet 無法經文字寫入;**不經 Date**,故與主機時區、夏令時間無關,夏令跳過之時刻亦原樣寫回)。曆法或年不符 → 整批 reject(原為 Jet 3464;空格分隔者原亦為 3464 且 `insert` 好筆已寫入) |
-| 字串,DATE/DATEONLY 欄,**純日期** `yyyy-MM-dd` | 驗曆法與年後**原樣交 Jet**;不合者整批 reject(原 Jet 3464) |
-| 字串,DATE/DATEONLY 欄,**ISO 8601 含 `Z` 或 `±hh:mm`/`±hhmm`**(`T` 或空格分隔,秒必有,小數秒任意位) | 驗曆法後轉為 Date(瞬間無歧義),再依 R-DATE-01(**本地年,非字串字面年、非 UTC 年**);通過者以 Date 寫入(本地分量)。偏移不合法(`+24:00`、`+08:60`)由 V8 回 Invalid Date 而拒收。原為 Jet 3464 |
+| 字串,DATE/DATEONLY 欄,**無時區日期時間** `yyyy-MM-ddTHH:mm:ss` 或其**空格分隔**形式(小數秒任意位;即 `select` 回傳形式)(**O1**) | 驗曆法(月 1–12、日依月與閏年、時 0–23、分秒 0–59;第 846 項起由 wsemi `istime` 判定)與年 ∈ [100, 9999],通過者正規化為牆上時間字串 `yyyy-MM-dd HH:mm:ss`(**小數秒捨去**,Jet 無法經文字寫入;**不經 Date**,故與主機時區、夏令時間無關,夏令跳過之時刻亦原樣寫回)。曆法或年不符 → 整批 reject(原為 Jet 3464;空格分隔者原亦為 3464 且 `insert` 好筆已寫入) |
+| 字串,DATE/DATEONLY 欄,**純日期** `yyyy-MM-dd` | 驗曆法(第 846 項起由 wsemi `isday` 判定)與年後**原樣交 Jet**;不合者整批 reject(原 Jet 3464) |
+| 字串,DATE/DATEONLY 欄,**ISO 8601 含 `Z` 或 `±hh:mm`/`±hhmm`**(`T` 或空格分隔,秒必有,小數秒任意位) | 驗曆法(牆鐘部分,第 846 項起由 wsemi `istime` 判定)後轉為 Date(瞬間無歧義),再依 R-DATE-01(**本地年,非字串字面年、非 UTC 年**);通過者以 Date 寫入(本地分量)。偏移不合法(`+24:00`、`+08:60`)由 V8 回 Invalid Date 而拒收。原為 Jet 3464 |
 | 字串,DATE/DATEONLY 欄,**其餘寫法** | 不逐一列舉文法,改掃**獨立數字串**(先 NFKC,全形數字轉半形):任一達 3 位以上而值 < 100(零填充之年份如 `0050`、`050`、`００５０`)→ 整批 reject;年在前/在後之 5 位以上年份 → reject(外審 opus F1:`0050年6月15日`、`June 15, 0050`、`15-Jun-0050`、`0050-06`、`15.06.0050`〔被讀成時間 1899-12-30T15:06:50〕等 47 種寫法對真 Jet 實測〔`tmp/run02/s1-strings.mjs`〕,凡含零填充小年份者皆被靜默改年或錯讀)。**兩位數年**(`6/15/50`、`50-06-15`,Jet 文件化寫法)與合法 3 位數以上年份(`100-01-01`、`01/01/0100`)、`2026年6月15日`、`15 Jun 2026` 等**交 Jet 原樣**;純數字串(`45000`、`20260615`)Jet 本即報 3464,亦原樣 |
 | 非 Date 物件,DATE/DATEONLY 欄(`new String('0050-06-15')`、`['0050-06-15']`、`{toString(){…}}`) | `escVal` 以 `String(v)` 當字串寫出,故預檢**取同一字串**(僅呼叫一次)依上列各列判定,並**以該原始字串取代原值**(檢查之值即使用之值;外審 opus F2、argon);`String(v)` 拋錯者(無原型物件)視為不可寫入。順帶:`new Boolean(false)` 於 DATE 欄不再被寫成 `True`,改為字串 `'false'`(Jet 3464) |
 | 字串,**非** DATE/DATEONLY 欄 | 不處理(文字欄原樣;Date 仍檢,見第一列) |
@@ -85,7 +86,7 @@
 
 | 規則 | 測試 |
 |---|---|
-| R-DATE-01、04、05(純函數 + Jet 對照組) | `test/unit-date-range.test.mjs`(**Jet 對照組**:10 時區〔含早年 LMT 負偏移逾 12 小時之 Asia/Manila、恆 +14 之 Etc/GMT-14、+5:45 之 Asia/Kathmandu〕× 25 瞬間〔含 3 位數年〕= 250 格,每格先以不經受測碼之原生 SQL 常值寫進真 Jet 判定「存值是否等於寫入之本地分量」,再要求 `inJetDate` 同判;不凍結期望表,引擎行為變了測試自動跟著變。純函數:子類別覆寫 `getFullYear` 兩方向;O1 字串文法與曆法〔T/空格分隔、純日期、小數秒〕;零填充小年份之各種文法〔47 種寫法的代表 29 種〕與全形數字;非 Date 物件;ISO 含 Z/偏移之本地年 ≠ UTC 年〔Taipei、LA〕;`escVal` 防線) |
+| R-DATE-01、04、05(純函數 + Jet 對照組) | `test/unit-date-range.test.mjs`(**Jet 對照組**:10 時區〔含早年 LMT 負偏移逾 12 小時之 Asia/Manila、恆 +14 之 Etc/GMT-14、+5:45 之 Asia/Kathmandu〕× 25 瞬間〔含 3 位數年〕= 250 格,每格先以不經受測碼之原生 SQL 常值寫進真 Jet 判定「存值是否等於寫入之本地分量」,再要求 `inJetDate` 同判;不凍結期望表,引擎行為變了測試自動跟著變。純函數:子類別覆寫 `getFullYear` 兩方向;O1 字串文法與曆法〔T/空格分隔、純日期、小數秒〕;零填充小年份之各種文法〔47 種寫法的代表 29 種〕與全形數字;非 Date 物件;ISO 含 Z/偏移之本地年 ≠ UTC 年〔Taipei、LA〕;`escVal` 防線;第 846 項〈曆法判定〉:閏年〔100、400〕與各月末日、時分秒界、三種字串形式,以及整日跳過/夏令空窗時刻之多時區子行程〔`env.TZ` + `getTimezoneOffset` 自證〕) |
 | R-DATE-01、02、03、05(經公開 API) | `test/unit-date-write.test.mjs`(入口 6 × 值 10〔好壞值各依 R-DATE-02/05 之期望〕;4 時區 × 6 個邊界瞬間逐一 `insert`〔偏移正負號明確者硬編期望,其餘取執行時本地年〕;批次好+壞/壞+好;`save` 之不會寫入之列〔cannot 主鍵、autoInsert:false 未命中〕含越界日期亦整批 reject;非 DATE 欄收 Date;DATEONLY model;21 種零填充小年份字串〔insert、save〕;字串包裝物件/陣列/自訂 toString;空格分隔/純日期之曆法;ISO 含 Z/偏移於 4 時區之存值與本地年邊界;訊息不回顯值;O1 往返〔select 取出列 → 改其他欄 → save,4 時區〕與夏令跳過時刻;呼叫端數據不被改寫)。時區輔助 `test/tools/withTz.mjs`(可巢狀,還原為呼叫前時區,時區名稱無效即拋錯) |
 | R-LIFE | `test/unit-instance-lifecycle.test.mjs`(7 函數 × 並行 8;K=1/2/16;useStable:true 回歸;`init()` 兩次/並行/首次並行 close 冪等;七個入口 × 外部實例不被關閉;壞 find 不建立實例;匯入失敗關閉) |
 | LW2、LW6 | `unit-find-intpk`(`int:I8` 及新增)、`unit-find-pk`(`rv:A9` 及新增)、`unit-find-keys`(`PK8` 及新增)、`unit-pkvariant`(castPkFind 純函數兩案;`$ne:null` 一案;浮點主鍵 10 個 find 之 select 命中集合 = delAll 實刪集合一案〔外審 opus 補格〕) |

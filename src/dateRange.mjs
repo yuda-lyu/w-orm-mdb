@@ -1,7 +1,10 @@
 import isDate from 'lodash-es/isDate.js'
+import isday from 'wsemi/src/isday.mjs'
+import istime from 'wsemi/src/istime.mjs'
 
 
 //寫入Jet之日期範圍與字串正規化之單一擁有者(規則見CLAUDE_rulebook.md之R-DATE)
+//曆法(年月日時分秒是否存在, 格里曆閏年, 不依主機時區)由wsemi之isday、istime判定, 本套件不自寫; 年之範圍為Jet之限制, 另由inJetYear判定
 //
 //事實(Jet 4.0實測): DATETIME以本地時間分量存放(無時區), 範圍為本地年100–9999;
 //年0–99依兩位數年規則靜默改為1950–2049年代而不報錯(補零無效; 年1–12另被讀成月-日-年), 年>=10000報語法錯;
@@ -60,23 +63,6 @@ function inJetDate(d) {
 
 
 /**
- * 判定年月日時分秒是否為曆法上存在之時間
- *
- * 註: 不用Date建構再回驗, 因V8對02-30、24:00:00等不報無效而進位, 且Date.UTC會把0–99年映射為1900+
- *
- * @ignore
- */
-function chkFields(y, mo, d, h, mi, s) {
-    if (mo < 1 || mo > 12 || d < 1 || h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 59) {
-        return false
-    }
-    let leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
-    let nd = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]
-    return d <= nd
-}
-
-
-/**
  * 判定字串值於DATE欄之處置
  *
  * 註: 回傳null代表不處理(交Jet, 現況行為); 回傳{bad:true}代表整批拒收; 回傳{v}代表以v取代原值寫入
@@ -92,8 +78,7 @@ function normStr(s) {
     //無時區日期時間
     let m = s.match(reNoTz)
     if (m !== null) {
-        let y = Number(m[1])
-        if (!inJetYear(y) || !chkFields(y, Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]))) {
+        if (!inJetYear(Number(m[1])) || !istime(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`)) {
             return { bad: true }
         }
         return { v: `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` }
@@ -102,17 +87,16 @@ function normStr(s) {
     //純日期
     m = s.match(reDateOnly)
     if (m !== null) {
-        let y = Number(m[1])
-        if (!inJetYear(y) || !chkFields(y, Number(m[2]), Number(m[3]), 0, 0, 0)) {
+        if (!inJetYear(Number(m[1])) || !isday(s)) {
             return { bad: true }
         }
         return null
     }
 
-    //含Z或偏移之ISO 8601
+    //含Z或偏移之ISO 8601: 先驗牆鐘部分之曆法, 因V8建構Date時對02-30、24:00:00等不報無效而進位
     m = s.match(reTz)
     if (m !== null) {
-        if (!chkFields(Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]))) {
+        if (!istime(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`)) {
             return { bad: true }
         }
         //偏移補冒號為±hh:mm; 偏移不合法(如+24:00、+08:60)時V8回Invalid Date, 由inJetDate拒收

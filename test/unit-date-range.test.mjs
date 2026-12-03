@@ -2,6 +2,8 @@
 import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
+import { spawnSync } from 'child_process'
+import { pathToFileURL } from 'url'
 import jetOpen from '../src/jet.mjs'
 import { escVal } from '../src/getCmd.mjs'
 import { isWindows, cleanStorage } from './unit-setup.mjs'
@@ -347,6 +349,148 @@ describe('WOrmMdb date-range 純函數(R-DATE-00、01、04、05)', function() {
         it('只檢核cols內之欄位(不在model之鍵不會被寫入, 不檢)', function() {
             let rows = [{ id: 'a', zz: mkLocal(50) }]
             assert.strict.strictEqual(dr.normDates(rows, cols, dateCols), null)
+        })
+
+    })
+
+    //曆法判定(R-DATE-00、05; 第846項改用wsemi之isday、istime, 本套件不自寫閏年與月日數): 年月日時分秒是否存在依格里曆, 年之範圍(100–9999)為Jet限制另判;
+    //以下期望皆手寫(獨立於任何算式), 每一值逐一套到三種字串形式
+    describe('曆法判定(第846項: wsemi之isday、istime)', function() {
+
+        let cols = ['id', 'd']
+        let dateCols = new Set(['d'])
+        let run = (v) => {
+            let rows = [{ id: 'x', d: v }]
+            let bad = dr.normDates(rows, cols, dateCols)
+            return { bad, v: rows[0].d }
+        }
+        let BAD = { k: 0, col: 'd' }
+
+        //閏年(世紀規則100、400)與各月末日: [存在之日, 不存在之日]
+        let DAYS_OK = [
+            '0100-02-28', '0400-02-29', '1900-02-28', '2000-02-29', '2024-02-29', '2026-02-28', '2100-02-28', '2400-02-29', '9996-02-29', '9999-02-28',
+            '2026-01-31', '2026-03-31', '2026-04-30', '2026-05-31', '2026-06-30', '2026-07-31', '2026-08-31', '2026-09-30', '2026-10-31', '2026-11-30', '2026-12-31',
+            '2025-12-31', '2026-01-01',
+        ]
+        let DAYS_NG = [
+            '0100-02-29', '0400-02-30', '1900-02-29', '2000-02-30', '2024-02-30', '2026-02-29', '2100-02-29', '2400-02-30', '9996-02-30', '9999-02-29',
+            '2026-01-32', '2026-03-32', '2026-04-31', '2026-05-32', '2026-06-31', '2026-07-32', '2026-08-32', '2026-09-31', '2026-10-32', '2026-11-31', '2026-12-32',
+            '2026-00-01', '2026-13-01', '2026-01-00', '2026-12-00',
+        ]
+        let TIMES_OK = ['00:00:00', '12:34:56', '23:59:59', '23:00:00', '00:59:00', '00:00:59']
+        let TIMES_NG = ['24:00:00', '25:00:00', '23:60:00', '23:59:60', '00:00:99', '00:99:00', '99:00:00']
+
+        it('純日期yyyy-MM-dd: 存在者原樣交Jet, 不存在者整批拒收', function() {
+            for (let s of DAYS_OK) {
+                assert.strict.deepStrictEqual(run(s), { bad: null, v: s }, s)
+            }
+            for (let s of DAYS_NG) {
+                assert.strict.deepStrictEqual(run(s).bad, BAD, s)
+            }
+        })
+
+        it('無時區日期時間(T與空格分隔): 日之曆法與時分秒範圍, 存在者正規化', function() {
+            for (let sep of ['T', ' ']) {
+                for (let day of DAYS_OK) {
+                    for (let t of ['00:00:00', '23:59:59']) {
+                        assert.strict.deepStrictEqual(run(`${day}${sep}${t}`), { bad: null, v: `${day} ${t}` }, `${day}${sep}${t}`)
+                    }
+                }
+                for (let day of DAYS_NG) {
+                    assert.strict.deepStrictEqual(run(`${day}${sep}12:00:00`).bad, BAD, `${day}${sep}`)
+                }
+                for (let t of TIMES_OK) {
+                    assert.strict.deepStrictEqual(run(`2026-06-15${sep}${t}`), { bad: null, v: `2026-06-15 ${t}` }, t)
+                }
+                for (let t of TIMES_NG) {
+                    assert.strict.deepStrictEqual(run(`2026-06-15${sep}${t}`).bad, BAD, t)
+                }
+            }
+        })
+
+        it('含Z或偏移之ISO字串(T或空格分隔, 有無小數秒): 牆鐘部分之日曆法與時分秒範圍(正午, 避開本地年界)', function() {
+            for (let off of ['Z', '+08:00', '-0530']) {
+                for (let [sep, frac] of [['T', ''], ['T', '.123'], [' ', ''], [' ', '.5']]) {
+                    let mk = (day, t) => `${day}${sep}${t}${frac}${off}`
+                    for (let day of DAYS_OK) {
+                        let r = run(mk(day, '12:00:00'))
+                        assert.strict.strictEqual(r.bad, null, mk(day, '12:00:00'))
+                        assert.strict.ok(r.v instanceof Date && Number.isFinite(r.v.getTime()), mk(day, '12:00:00'))
+                    }
+                    for (let day of DAYS_NG) {
+                        assert.strict.deepStrictEqual(run(mk(day, '12:00:00')).bad, BAD, mk(day, '12:00:00'))
+                    }
+                    for (let t of TIMES_OK) {
+                        assert.strict.strictEqual(run(mk('2026-06-15', t)).bad, null, mk('2026-06-15', t))
+                    }
+                    for (let t of TIMES_NG) {
+                        assert.strict.deepStrictEqual(run(mk('2026-06-15', t)).bad, BAD, mk('2026-06-15', t))
+                    }
+                }
+            }
+        })
+
+        it('含偏移之ISO字串(±hh:mm與±hhmm)依偏移之正負號換算瞬間', function() {
+            for (let [s, iso] of [
+                ['2026-06-15T12:00:00-0530', '2026-06-15T17:30:00.000Z'],
+                ['2026-06-15T12:00:00+0530', '2026-06-15T06:30:00.000Z'],
+                ['2026-06-15 12:00:00.5-0800', '2026-06-15T20:00:00.500Z'],
+                ['2026-06-15T12:00:00-08:00', '2026-06-15T20:00:00.000Z'],
+            ]) {
+                let r = run(s)
+                assert.strict.strictEqual(r.bad, null, s)
+                assert.strict.strictEqual(r.v.toISOString(), iso, s)
+            }
+        })
+
+        it('年之範圍為Jet限制, 與曆法分開判定: 0000、0099之存在日仍拒收, 0100與9999之首末日收', function() {
+            for (let s of ['0000-02-29', '0004-02-29', '0050-06-15', '0099-12-31']) {
+                assert.strict.deepStrictEqual(run(s).bad, BAD, s)
+                assert.strict.deepStrictEqual(run(`${s}T00:00:00`).bad, BAD, `${s}T`)
+            }
+            for (let s of ['0100-01-01', '9999-12-31']) {
+                assert.strict.deepStrictEqual(run(s), { bad: null, v: s }, s)
+                assert.strict.deepStrictEqual(run(`${s}T23:59:59`), { bad: null, v: `${s} 23:59:59` }, `${s}T`)
+            }
+        })
+
+        //牆鐘時刻之判定不依主機時區: 以子行程env.TZ指定, 並以offset與「該時區確實跳過該時刻」自證時區已生效;
+        //若曆法改以本機Date往返判定, 整日跳過(Pacific/Apia之2011-12-30)與夏令空窗之存在時刻會被誤拒
+        it('牆鐘時刻之曆法不依主機時區(整日跳過與夏令空窗之時刻照收; 多時區子行程)', function() {
+            this.timeout(60000)
+            let fp = pathToFileURL(path.resolve('./src/dateRange.mjs')).href
+            let code = `
+                let { normDates } = await import(process.env.W_FP)
+                let out = JSON.parse(process.env.W_VS).map((s) => {
+                    let rows = [{ d: s }]
+                    let r = normDates(rows, ['d'], new Set(['d']))
+                    return [r === null, rows[0].d]
+                })
+                let skipped = {
+                    'Pacific/Apia': () => new Date(2011, 11, 30, 12).getDate() === 31,
+                    'America/Los_Angeles': () => new Date(2026, 2, 8, 2, 30).getHours() === 3,
+                    'America/Sao_Paulo': () => new Date(2018, 10, 4, 0, 30).getHours() === 1,
+                    'Asia/Taipei': () => true,
+                }[process.env.TZ]()
+                process.stdout.write(JSON.stringify({ off: new Date(2011, 11, 29, 12).getTimezoneOffset(), skipped, out }))
+            `
+            let vs = [
+                '2011-12-30', '2011-12-30T12:00:00', '2026-03-08T02:30:00', '2018-11-04 00:30:00', '2026-02-29', '2026-02-29T00:00:00', '2026-06-15T24:00:00',
+                '2011-12-30T12:00:00Z', '2026-03-08T02:30:00Z', '2018-11-04 00:30:00+08:00', '2026-02-29T12:00:00Z', //含Z或偏移者(通過者為Date, JSON化為ISO字串)
+            ]
+            let want = [
+                [true, '2011-12-30'], [true, '2011-12-30 12:00:00'], [true, '2026-03-08 02:30:00'], [true, '2018-11-04 00:30:00'],
+                [false, '2026-02-29'], [false, '2026-02-29T00:00:00'], [false, '2026-06-15T24:00:00'],
+                [true, '2011-12-30T12:00:00.000Z'], [true, '2026-03-08T02:30:00.000Z'], [true, '2018-11-03T16:30:00.000Z'], [false, '2026-02-29T12:00:00Z'],
+            ]
+            for (let [tz, off] of [['Pacific/Apia', 600], ['America/Los_Angeles', 480], ['America/Sao_Paulo', 120], ['Asia/Taipei', -480]]) {
+                let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, TZ: tz, W_FP: fp, W_VS: JSON.stringify(vs) }, encoding: 'utf8', windowsHide: true, timeout: 30000 })
+                assert.strict.strictEqual(r.status, 0, `${tz} ${r.stderr}`)
+                let got = JSON.parse(r.stdout)
+                assert.strict.strictEqual(got.off, off, `${tz} 時區未生效`)
+                assert.strict.strictEqual(got.skipped, true, `${tz} 前提: 該時區確實跳過該時刻`)
+                assert.strict.deepStrictEqual(got.out, want, tz)
+            }
         })
 
     })
