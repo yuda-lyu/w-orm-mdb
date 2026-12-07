@@ -1,13 +1,14 @@
 {
   "name": "w-orm-mdb",
-  "version": "1.0.106",
+  "version": "1.0.107",
+  "description": "以Access mdb檔為後端之w-orm系列資料庫操作套件(限Windows)",
   "main": "dist/w-orm-mdb.umd.js",
   "dependencies": {
-    "w-orm-reladb": "^1.1.82",
-    "wsemi": "^1.9.106"
+    "w-orm-reladb": "^1.1.83",
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -24,7 +25,13 @@
     "access",
     "mdb",
     "ORM",
-    "nodejs"
+    "nodejs",
+    "Access database",
+    "Jet",
+    "database",
+    "CRUD",
+    "資料庫",
+    "Access資料庫"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"

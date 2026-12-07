@@ -8,8 +8,23 @@ An operator for access mdb database in nodejs.
 [![npm download](https://img.shields.io/npm/dm/w-orm-mdb.svg)](https://npmjs.org/package/w-orm-mdb) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-orm-mdb.svg)](https://www.jsdelivr.com/package/npm/w-orm-mdb)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-orm-mdb/WOrm.html).
+## 定位
+以Access mdb檔為後端之w-orm系列資料庫操作套件(限Windows)
+
+## 何時用 / 不適用
+- 適用:於 Windows 讀寫既有之 Access `.mdb`(Jet 4.0)檔,使用系統內建引擎、免另裝 Access 資料庫引擎
+- 適用:想以 w-orm 系列共用之函數存取 mdb 資料表
+- 不適用:非 Windows 環境、`.accdb` 格式,或資料庫密碼不是 `username:password` 形式之加密檔(加密密碼固定由 `opt.url` 之帳密組成)
+- 不適用:需跨多次呼叫之交易(每次呼叫各自開關連線,不提供 `genTransaction`),請改用 w-orm-reladb
+
+## API 一覽
+<!-- wpt:api:start files=WOrmMdb.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WOrmMdb | [opt], [opt.url], [opt.storage], [opt.useEncryption], [opt.db], [opt.cl], [opt.fdModels], [opt.modelType], [opt.logging], [opt.logDetail], [opt.funLog], [opt.pk], [opt.autoGenPk], [opt.useStable] | 操作Access mdb資料庫 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -335,6 +350,32 @@ When the single diagnostic exit was introduced (after 1.0.42) only what is print
 - **Summaries.** `errType` names only built-in error classes (a class of your own shows as `Error`); `errCode` lists only system and Node codes (an integer such as a Jet error number is no longer listed). The summary keys are limited to `stmt`, `mode`, `name`, `type`, `errType`, `errCode`, and the label and the summary are no longer text-masked (they are fixed identifiers of this package).
 - **Detail copies** follow wsemi's `maskDiagCopy` (for example `Map` and `Set` keep their type; the limits are wsemi's).
 - **Dependencies**: `wsemi` 1.9.31 or later, `w-orm-reladb` 1.1.18 or later (its `genModelsByTabs` takes this package's wsemi `getDiag` instance).
+
+## 用法
+
+前置條件:Windows;須先有含 `users` 資料表(欄位 `id`、`name`、`value`)之 mdb 檔,下例以 `./data.mdb` 表示(本套件所附之 `worm_def.mdb` 可複製使用);首次使用會下載外部執行檔(見 External executable 一節,可離線佈署)。實例之方法為 `select(find, option)`、`selectByPk(pk, option)`、`insert(data, option)`、`insertBulk(data, option)`、`save(data, option)`、`del(data, option)`、`delAll(find, option)`、`createStorage()`、`genModelsByTabs(fd, tabs, opt)`、`init()`,並發出 `change`、`error` 事件。
+
+下例用 JSON 格式之 models(`modelType: 'json'`);預設之 `js` 格式為 CommonJS 模組,放在 `package.json` 為 `"type": "module"` 之專案內會載入失敗。
+
+```js
+import WOrm from 'w-orm-mdb'
+
+let opt = { url: 'mdb://:', storage: './data.mdb', db: 'worm', cl: 'users', fdModels: './demo-models', modelType: 'json' }
+let wo = WOrm(opt)
+
+//依資料表定義產生 ./demo-models/users.json(須與 mdb 內資料表之欄位一致)
+wo.genModelsByTabs(opt.fdModels, { users: { id: { type: 'STRING', pk: true }, name: 'TEXT', value: 'DOUBLE' } }, { type: 'json' })
+// => generate file: { name: 'users', type: 'json' }
+
+console.log(await wo.insert({ id: 'peter', name: 'Peter', value: 123 }))
+// => { n: 1, nInserted: 1, ok: 1 }
+console.log(await wo.selectByPk('peter'))
+// => { id: 'peter', name: 'Peter', value: 123 }
+console.log(await wo.select({ value: { $gt: 100 } }))
+// => [ { id: 'peter', name: 'Peter', value: 123 } ]
+console.log(await wo.del({ id: 'peter' }))
+// => [ { n: 1, nDeleted: 1, ok: 1 } ]
+```
 
 #### Example by js settings 
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-orm-mdb/blob/main/g-js.mjs)]
@@ -1019,3 +1060,6 @@ test().catch((err) => console.log('err:', err))
 // change delAll
 // delAll all then { n: 3, nDeleted: 3, ok: 1 }
 ```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-orm-mdb/WOrm.html).
