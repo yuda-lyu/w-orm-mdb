@@ -1,11 +1,11 @@
 {
   "name": "w-orm-mdb",
-  "version": "1.0.109",
+  "version": "1.0.110",
   "description": "以Access mdb檔為後端之w-orm系列資料庫操作套件(限Windows)",
   "main": "dist/w-orm-mdb.umd.js",
   "dependencies": {
-    "w-orm-reladb": "^1.1.85",
-    "wsemi": "^1.9.109"
+    "w-orm-reladb": "^1.1.86",
+    "wsemi": "^1.9.110"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
