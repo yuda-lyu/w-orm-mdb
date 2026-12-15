@@ -681,15 +681,18 @@ if (isWindows()) {
             before(function() {
                 fdOut = `./test/temp-${nm}-models`
                 fs.rmSync(fdOut, { recursive: true, force: true })
+                fs.mkdirSync(`${fdOut}/occtbl.js`, { recursive: true })
             })
 
             after(function() {
                 fs.rmSync(fdOut, { recursive: true, force: true })
             })
 
-            //tabs, 一個可產生之資料表; badTabs之表名含Windows檔名不允許之字元, 使存檔失敗而走[存檔失敗]之輸出
+            //tabs, 一個可產生之資料表; badTabs之檔名位置已被資料夾占用(before內建立), 使存檔失敗而走[存檔失敗]之輸出
+            //genBad, 存檔失敗: w-orm-reladb≥1.1.93先輸出診斷再同步拋出固定詞彙(前版只記錄而繼續)
             const tabs = (n) => ({ [n]: { id: { type: 'STRING', pk: true }, name: 'STRING' } })
-            const badTabs = { 'bad|name': { id: { type: 'STRING', pk: true } } }
+            const badTabs = { occtbl: { id: { type: 'STRING', pk: true } } }
+            const genBad = (w) => assert.throws(() => w.genModelsByTabs(fdOut, badTabs, { type: 'js' }), /^Error: can not write model file \(file 1 of 1, 0 written before it\)$/)
 
             it('產生model檔之結果不變(檔案內容與是否產生)', async function() {
                 let w = mk()
@@ -707,11 +710,11 @@ if (isWindows()) {
                 let w = mk()
                 let cp = await capture(async () => {
                     w.genModelsByTabs(fdOut, tabs('tgen2'), { type: 'js' })
-                    w.genModelsByTabs(fdOut, badTabs, { type: 'js' })
+                    genBad(w)
                 })
                 assert.ok(fs.existsSync(`${fdOut}/tgen2.js`), '正常之表仍產生model檔')
                 let s = flat(cp)
-                for (let t of ['tgen2.js', '.js', 'temp-diaglog-models', 'bad|name.js', 'no such file', 'open']) {
+                for (let t of ['tgen2.js', '.js', 'temp-diaglog-models', 'occtbl.js', 'illegal operation', 'open']) {
                     assert.ok(s.indexOf(t) < 0, `預設輸出含[${t}]: ${s}`)
                 }
                 let labels = cp.lines.map((l) => String(l.args[0]))
@@ -723,7 +726,7 @@ if (isWindows()) {
                 }
                 assert.deepStrictEqual(cp.lines[0].args[1], { name: 'tgen2', type: 'js' })
                 let sc = cp.lines[1].args[1]
-                assert.deepStrictEqual({ name: sc.name, type: sc.type, errType: sc.errType }, { name: 'bad|name', type: 'js', errType: 'Error' })
+                assert.deepStrictEqual({ name: sc.name, type: sc.type, errType: sc.errType }, { name: 'occtbl', type: 'js', errType: 'Error' })
                 assert.ok(sc.errCode === undefined || /^E[A-Z]+$/.test(sc.errCode), `errCode應為機器代碼: ${sc.errCode}`)
             })
 
@@ -731,23 +734,42 @@ if (isWindows()) {
                 let w1 = mk({ logDetail: true })
                 let cp = await capture(async () => {
                     w1.genModelsByTabs(fdOut, tabs('tgen3'), { type: 'js' })
-                    w1.genModelsByTabs(fdOut, badTabs, { type: 'js' })
+                    genBad(w1)
                 })
                 let gen = cp.lines.filter((l) => l.args[0] === 'generate file:')
                 assert.ok(gen.length === 1 && gen[0].args.length === 2 && String(gen[0].args[1]).indexOf('tgen3.js') >= 0, flat(cp))
                 let sc = cp.lines.filter((l) => l.args[0] === 'save file catch')
                 assert.ok(sc.length === 1 && sc[0].args.length === 2 && sc[0].args[1] instanceof Error, flat(cp))
-                assert.ok(sc[0].args[1].message.indexOf('***') >= 0 && sc[0].args[1].message.indexOf('bad|name') < 0, `存檔失敗之錯誤路徑應於細節遮罩: ${sc[0].args[1].message}`)
+                assert.ok(sc[0].args[1].message.indexOf('***') >= 0 && sc[0].args[1].message.indexOf('occtbl') < 0, `存檔失敗之錯誤路徑應於細節遮罩: ${sc[0].args[1].message}`)
 
                 let got = []
                 let w2 = mk({ funLog: (...a) => got.push(a) })
                 let cp2 = await capture(async () => {
                     w2.genModelsByTabs(fdOut, tabs('tgen4'), { type: 'js' })
-                    w2.genModelsByTabs(fdOut, badTabs, { type: 'js' })
+                    genBad(w2)
                 })
                 assert.deepStrictEqual(cp2.lines, [])
                 assert.ok(got.some((a) => a[0] === 'generate file:' && a.length === 3 && String(a[2]).indexOf('tgen4.js') >= 0), util.inspect(got, { depth: 3 }))
-                assert.ok(got.some((a) => a[0] === 'save file catch' && a.length === 3 && a[2] instanceof Error && a[1].name === 'bad|name'), util.inspect(got, { depth: 3 }))
+                assert.ok(got.some((a) => a[0] === 'save file catch' && a.length === 3 && a[2] instanceof Error && a[1].name === 'occtbl'), util.inspect(got, { depth: 3 }))
+            })
+
+            it('表名不可作為檔名者: 同步拋出固定詞彙(不回顯名稱), 無診斷輸出、整批不寫任何檔(同批之有效表亦不寫)', async function() {
+                let w = mk()
+                let cp = await capture(async () => {
+                    for (let name of ['bad|name', '../evil', 'a/b']) {
+                        let e = null
+                        try {
+                            w.genModelsByTabs(fdOut, { ...tabs('tgenX'), ...tabs(name) }, { type: 'js' })
+                        }
+                        catch (err) {
+                            e = err
+                        }
+                        assert.strictEqual(e && e.message, 'invalid table name: not usable as a file name (1 of 2 tables, first at index 1), no model file written')
+                    }
+                })
+                assert.deepStrictEqual(cp.lines, [])
+                assert.ok(!fs.existsSync(`${fdOut}/tgenX.js`), '同批之有效表亦不寫')
+                assert.ok(!fs.existsSync(`${fdOut}/../evil.js`), '不得寫到資料夾外')
             })
 
             it('funLog內呼叫console.log(常見之轉送寫法): 不遞迴, funLog每筆輸出只被呼叫一次', async function() {
@@ -773,7 +795,7 @@ if (isWindows()) {
                         let before = console.log
                         let sets = trapConsoleLog(() => {
                             w.genModelsByTabs(fdOut, tabs(`tgenA${k}`), { type: 'js' })
-                            w.genModelsByTabs(fdOut, badTabs, { type: 'js' })
+                            genBad(w)
                         })
                         assert.deepStrictEqual(sets, [], `管道${k}: 呼叫期間console.log被賦值`)
                         assert.strictEqual(console.log, before, `管道${k}: 呼叫後console.log已不是同一函數`)

@@ -258,12 +258,12 @@ if (isWindows()) {
             assert.strict.deepStrictEqual(await qm({ id: 'a' }, good), ['a'])
             //條件不合法 x 資料合法
             await assert.rejects(queryMemory(opt, attrs, good, { zz: 1 }), /unknown column name/)
-            await assert.rejects(queryMemory(opt, attrs, good, { d: 'garbage' }), /^Error: invalid find: value \[garbage\] does not match column type \[date\]/)
+            await assert.rejects(queryMemory(opt, attrs, good, { d: 'garbage' }), /^Error: invalid find: value does not match column type \[date\]/)
             //條件合法 x 資料不合法
             await assert.rejects(queryMemory(opt, attrs, bad, { id: 'a' }), /^Error: invalid data: date can not be converted to floating time at \[row\[0\]\.d\]$/)
             //條件不合法 x 資料不合法: 條件先(資料換算尚未發生, 不得以invalid data掩蓋)
             await assert.rejects(queryMemory(opt, attrs, bad, { zz: 1 }), /unknown column name/)
-            await assert.rejects(queryMemory(opt, attrs, bad, { d: 'garbage' }), /^Error: invalid find: value \[garbage\] does not match column type \[date\]/)
+            await assert.rejects(queryMemory(opt, attrs, bad, { d: 'garbage' }), /^Error: invalid find: value does not match column type \[date\]/)
         })
 
         it('多個DATE欄各自換算(第二個DATE欄之哨兵於負偏移時區亦不錯亂)', async function() {

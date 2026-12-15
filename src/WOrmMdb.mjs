@@ -808,12 +808,14 @@ function WOrmMdb(opt = {}) {
     /**
      * 取實例內之資料表model
      *
+     * 註: 只取mds之自有屬性, 不以lodash之路徑字串取: 資料表名稱含.者會被拆成路徑, 名稱為constructor等者會取到Object.prototype上之值(R-MODELNAME-01)
+     *
      * @ignore
      * @param {Object} si 輸入實例物件
      * @returns {Object} 回傳model物件
      */
     function getMd(si) {
-        let md = get(si, `mds.${opt.cl}`)
+        let md = Object.prototype.hasOwnProperty.call(si.mds, opt.cl) ? si.mds[opt.cl] : null
         if (!md) {
             throw ownErr(`can not find model [${opt.cl}]`)
         }
@@ -2477,6 +2479,7 @@ function WOrmMdb(opt = {}) {
     /**
      * 由資料表物件生成各資料表的models資料
      *
+     * 註: 表名須可作為檔名、型別須為sequelize之DataTypes之鍵，有任一不合者於建立資料夾與寫檔之前同步throw固定詞彙(invalid table name、invalid type)；建立資料夾失敗與某檔寫出失敗亦同步throw(invalid fd、can not write model file)，已寫出者不回復
      * 註: 其診斷輸出(檔案路徑、存檔失敗之錯誤)經本實例之診斷輸出單一出口(wsemi之getDiag實例，以第4個引數傳給w-orm-reladb，須≥1.1.18)，預設只輸出固定標籤與{name,type[,errType,errCode]}，opt.logDetail與opt.funLog可取得遮罩後之細節
      *
      * @memberOf WOrmMdb

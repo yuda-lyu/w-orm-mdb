@@ -77,7 +77,7 @@
 
 ### R-PK-07 importModels 之主鍵欄(F10)
 
-`importModels` 只對 `opt.pk` 欄補 `primaryKey`;該欄已為主鍵或不存在者一律不寫檔;不對其他欄補主鍵。
+model 完全沒有主鍵設定而有 `opt.pk` 欄者,於記憶體內以該欄為主鍵;已有任一主鍵設定或無該欄者不改動;不對其他欄補主鍵。**一律不寫 model 檔**(2026-12-15 起,前版會改寫使用者之 model 檔;實作為 w-orm-reladb 之 `importModels`,見 `rulebook_data.md` 之 R-MODELNAME-01)。
 
 ### 已知限制(L)
 

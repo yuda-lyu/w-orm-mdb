@@ -56,6 +56,7 @@
 ### R-DIAG-05 genModelsByTabs
 
 `ee.genModelsByTabs(fd, tabs, opt)` 轉呼叫 `w-orm-reladb` 之 `genModelsByTabs(fd, tabs, opt, diag)`(`WOrmMdb.mjs` 之 `genModelsByTabs`):第 4 引數為本實例之 `diag`(即 `opt.logDetail`/`opt.funLog` 之承接者),依賴(**須 ≥ 1.1.17**:`genModelsByTabs.mjs:106` 簽章接受 `diag`,`:151`、`:154` 之輸出與 `:37` 之警示皆經 `diag`,不直接 console)。預設只輸出 `generate file: { name, type }`、`save file catch { name, type, errType[, errCode] }`(不含路徑與錯誤文字);`logDetail` 還原路徑與(遮罩後之)Error 副本;`funLog` 收 `(label, safe, detail)` 且不寫 console;憑證遮罩由 `diag` 負責。
+- **存檔失敗於輸出 `save file catch` 後同步拋錯**(w-orm-reladb ≥ 1.1.93):`can not write model file (file k of n, m written before it)`,訊息不含路徑;前版只輸出而繼續。表名不可作為檔名、型別非 `DataTypes` 之名者,於任何輸出與寫檔之前拋錯(無診斷輸出)。兩者皆為固定詞彙,本套件原樣讓其拋出(`unit-diaglog-wo`〈genModelsByTabs之輸出經單一出口〉)。
 - **不替換全域 `console.log`**(mdb-run02,主控裁示:替換全域 console 對同程序其他程式有副作用,且只為相容舊版依賴;`withDiagConsole` 及其 `busy` 計數已移除)。`src/` 任何檔不得對 `console` 賦值或重新定義(R-DIAG-09 ⑤)。
 - **依賴下限是唯一防線**:`package.json` 範圍 `w-orm-reladb ^1.1.17`;< 1.1.17 的 `genModelsByTabs` 不認得第 4 引數而直接 `console.log`(實測 1.1.15:預設輸出 `generate file:  <路徑>` 與含路徑之錯誤,logDetail/funLog 皆不生效)。`unit-diaglog`〈依賴w-orm-reladb之genModelsByTabs〉釘住:package.json 下限與已安裝版本皆 ≥ 1.1.17,且依賴確以第 4 引數 `diag` 輸出、不寫 console。降版須同步取消本規則。
 

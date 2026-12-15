@@ -193,3 +193,18 @@
 - 事實(審計 run01):被漏關的僅 Sequelize 物件(主實例只 `importModels` 取 `rawAttributes`,從未查詢,故從未開啟 sqlite3 連線;真正開連線的是 `queryMemory` 內每次呼叫自建並於 `finally` 關閉之實例),sqlite3 連線開 = 關(39 格全測)、無行程、可自行結束、GC 後堆積不成長;原漏關數 = 並行數 − 1。
 - 關閉語意:`close` 後 `mds` 之 `rawAttributes` 仍可讀(不查詢),但文件載明「close 後不再使用」;`pmq`(模組層佇列)不動。
 
+
+## R-MODELNAME 資料表名稱與 model 檔(2026-12-15 立;主控第 1204 項之 w-orm-mdb 一輪)
+
+### R-MODELNAME-01 規則
+
+- **匯入 model 檔之單一實作為 w-orm-reladb 之 `src/importModels.mjs`**(以 `opt.pk` 給主鍵欄名),本套件不自備;原 `src/importModels.mjs` 已刪除。理由:原版於匯入前改寫未標主鍵之 model 檔(逐行比對文字而補 `primaryKey`),讀取函數亦會改變使用者之檔;比對寫死為 `'<pk>': {` 一種寫法,後方任一欄已標主鍵即誤判;json 格式重新序列化會丟失註解;名稱含 `../` 時連資料夾外之檔都會被執行與改寫。
+- `opt.cl` 決定要載入之 model 檔(`<fdModels>/<cl>.<type>`),須可作為檔名(w-orm-reladb `isModelFileName`,與 `genModelsByTabs` 寫出時同一判定);不合者於組路徑之前拒絕,不讀任何檔。
+- **任何函數皆不寫 model 檔**(`genModelsByTabs` 除外,產生 model 檔為其用途);model 完全沒有主鍵設定時,於記憶體內以 `opt.pk` 欄為主鍵。
+- 對外訊息不變:`initSequelize` 一律轉為 `can not import model: <cl>, …`(`<cl>` 為呼叫端自己給的名稱,既有設計)。
+- `WOrmMdb.mjs` 之 `getMd` 只取 `mds` 之**自有**屬性,不以 lodash `get` 之路徑字串取(名稱含 `.` 會被拆成路徑,`constructor` 會取到原型上之值)。
+
+### R-MODELNAME-02 盤點與測試
+
+- 盤點:`rg -n "writeFileSync|renameSync|unlinkSync" src/` → 只可命中 `jet.mjs`(Jet 中介檔);`rg -n "importModels" src/` → 只可命中 `queryMemory.mjs`,且引自 `w-orm-reladb/src/importModels.mjs`;取 model 者只有 `getMd` 一處。
+- 測試:`unit-importmodels-name`(S1 無效名稱 15 種 × js/json、S2 有效名稱照常且檔不變、S3 `__proto__`、S4 經七函數、S5 `constructor`)、`unit-pkvariant`〈opt.pk 欄於 model 未標主鍵時…〉。S1～S3 與平台無關,S4、S5 僅 Windows。

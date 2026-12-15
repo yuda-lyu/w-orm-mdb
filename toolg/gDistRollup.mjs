@@ -15,6 +15,7 @@ rollupFiles({
         'events': 'events',
         'fs': 'fs',
         'path': 'path',
+        'module': 'module', //w-orm-reladb之requireModel.js以createRequire載入js格式之model檔
         'sequelize': 'sequelize',
         'mssql': 'mssql',
         'sqlite': 'sqlite',
@@ -25,6 +26,7 @@ rollupFiles({
         'events',
         'fs',
         'path',
+        'module',
         'sequelize',
         'mssql',
         'sqlite',

@@ -692,16 +692,19 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await ids('cpk'), [1.2346])
             })
 
-            it('opt.pk欄於model未標主鍵時由importModels補標, 且只改該欄(R-PK-07)', async function() {
+            it('opt.pk欄於model未標主鍵時由importModels於記憶體內以該欄為主鍵, model檔之內容與修改時間不變(R-PK-07)', async function() {
                 let fd = `${fdTmp}/models-ukey2`
                 writeModel(fd, 'ukey', [['uid', 'STRING'], ['id', 'STRING'], ['name', 'TEXT']])
                 let fpModel = path.join(fd, 'ukey.js')
+                let h0 = fs.readFileSync(fpModel, 'utf8')
+                let t0 = fs.statSync(fpModel).mtimeMs
                 let w = mk('ukey', { pk: 'uid', fdModels: fd })
                 await seed('ukey', [{ uid: 'k2', id: 'x', name: 'r' }])
                 assert.strict.strictEqual((await w.selectByPk('K2')).uid, 'k2')
-                let h = fs.readFileSync(fpModel, 'utf8')
-                assert.strict.ok(h.indexOf(`'uid': {primaryKey: true,`) >= 0, 'uid須被補標主鍵')
-                assert.strict.ok(h.indexOf(`'id': {primaryKey: true,`) < 0, 'id不得被補標主鍵')
+                assert.strict.deepStrictEqual(await w.insert([{ uid: 'k2', id: 'y', name: 'dup' }]), { n: 1, nInserted: 0, ok: 1 }, '以uid判同鍵')
+                assert.strict.strictEqual(fs.readFileSync(fpModel, 'utf8'), h0, 'model檔不得被改寫')
+                assert.strict.strictEqual(fs.statSync(fpModel).mtimeMs, t0)
+                assert.strict.deepStrictEqual(fs.readdirSync(fd), ['ukey.js'], '不得留下暫存檔')
             })
 
         })

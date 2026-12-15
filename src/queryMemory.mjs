@@ -6,7 +6,7 @@ import arrHas from 'wsemi/src/arrHas.mjs'
 import pm2resolve from 'wsemi/src/pm2resolve.mjs'
 import cvFind, { getColKind, toFloating } from 'w-orm-reladb/src/cvFind.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
-import importModels from './importModels.mjs'
+import importModels from 'w-orm-reladb/src/importModels.mjs'
 import { TPS_STR, genInnerKeys } from './pk.mjs'
 
 
@@ -52,9 +52,9 @@ async function initSequelize(opt, logSql = null) {
     }
     let sequelize = new Sequelize(setOpt)
 
-    //importModels, 若model內opt.pk欄不是pk則需要強制更改成為pk, 否則sequelize無法匯入
+    //importModels, 系列內匯入model檔之單一實作(R-MODELNAME): opt.cl須可作為檔名, 否則不讀任何檔; 一律不寫model檔, model完全沒有主鍵設定時於記憶體內以opt.pk欄為主鍵, 否則sequelize無法匯入
     //註: 不需sync, 因本實例僅供讀取欄位定義(rawAttributes), 不於其上執行任何查詢
-    //註: 須傳入opt.pk, 否則importModels只認id欄, 主鍵另名而model另有非主鍵欄id時會把id改為主鍵並改寫使用者之model檔
+    //註: 須傳入opt.pk, 否則importModels只認id欄, 主鍵另名而model另有非主鍵欄id時會以id為主鍵
     let r = await pm2resolve(importModels)(opt.fdModels, sequelize, opt.cl, { sync: false, type: opt.modelType, pk: opt.pk })
 
     //check, 匯入失敗時此處建立之sequelize不會回傳給呼叫端, 須在此關閉(R-LIFE)

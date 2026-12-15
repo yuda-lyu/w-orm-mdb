@@ -143,7 +143,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
                 }
             })
         }
-        //建構期(throwUrlErr、opt之型別、良構與可讀性〔第557項, R-READABLE〕)之同步拋錯為固定詞彙且不經outErr; importModels之invalid fields只於模組內被pm2resolve收下, 不成為對外值
+        //建構期(throwUrlErr、opt之型別、良構與可讀性〔第557項, R-READABLE〕)之同步拋錯為固定詞彙且不經outErr
         /* eslint-disable no-template-curly-in-string */ //預期值為原始碼之字面文字
         assert.deepStrictEqual(hits.sort(), [
             'WOrmMdb.mjs: new Error(\'invalid opt: must be a readable value\'',
@@ -152,7 +152,6 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
             'WOrmMdb.mjs: new Error(`invalid opt.${k}: ${why}`',
             'WOrmMdb.mjs: new Error(`invalid opt.${k}: must be a readable value`',
             'WOrmMdb.mjs: new TypeError(\'invalid opt: not an object\'',
-            'importModels.mjs: new Error(\'invalid fields\'',
         ].sort())
         /* eslint-enable no-template-curly-in-string */
     })
@@ -334,7 +333,8 @@ describe('依賴w-orm-reladb之genModelsByTabs之diag參數契約(R-DIAG-05; ≥
 
     const fdDep = './test/temp-diaglog-dep'
     const tabs = (n) => ({ [n]: { id: { type: 'STRING', pk: true }, name: 'STRING' } })
-    const badTabs = { 'bad|name': { id: { type: 'STRING', pk: true } } }
+    //badTabs, 其檔名位置已被資料夾占用(before內建立), 使存檔失敗而走[存檔失敗]之輸出; 依賴≥1.1.93於存檔失敗時先輸出診斷再拋錯
+    const badTabs = { occdep: { id: { type: 'STRING', pk: true } } }
     //ver, 'x.y.z'轉為可比較之陣列(忽略預發佈與建置標記)
     const ver = (s) => String(s).replace(/^[^0-9]*/, '').split(/[-+]/)[0].split('.').map((v) => parseInt(v, 10))
     const geVer = (a, b) => {
@@ -349,6 +349,7 @@ describe('依賴w-orm-reladb之genModelsByTabs之diag參數契約(R-DIAG-05; ≥
 
     before(function() {
         fs.rmSync(fdDep, { recursive: true, force: true })
+        fs.mkdirSync(`${fdDep}/occdep.js`, { recursive: true })
     })
 
     after(function() {
@@ -368,12 +369,12 @@ describe('依賴w-orm-reladb之genModelsByTabs之diag參數契約(R-DIAG-05; ≥
         let { default: rl } = await import('w-orm-reladb/src/genModelsByTabs.mjs')
         let run = (diag) => {
             rl(fdDep, tabs('tdep'), { type: 'js' }, diag)
-            rl(fdDep, badTabs, { type: 'js' }, diag)
+            assert.throws(() => rl(fdDep, badTabs, { type: 'js' }, diag), /^Error: can not write model file \(file 1 of 1, 0 written before it\)$/)
         }
         let l1 = cap(() => run(getDiag({}, { safeKeys: ['stmt', 'mode', 'name', 'type'] })))
         assert.deepStrictEqual(l1.map((l) => [l.k, l.a[0], l.a.length]), [['log', 'generate file:', 2], ['log', 'save file catch', 2]])
         assert.deepStrictEqual(l1[0].a[1], { name: 'tdep', type: 'js' })
-        assert.deepStrictEqual({ name: l1[1].a[1].name, type: l1[1].a[1].type }, { name: 'bad|name', type: 'js' })
+        assert.deepStrictEqual({ name: l1[1].a[1].name, type: l1[1].a[1].type }, { name: 'occdep', type: 'js' })
         let got = []
         let l2 = cap(() => run(getDiag({ funLog: (...a) => got.push(a) }, { safeKeys: ['name', 'type'] })))
         assert.deepStrictEqual(l2, [])
