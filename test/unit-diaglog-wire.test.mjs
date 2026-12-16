@@ -150,6 +150,7 @@ let WIRE_NA = {
     A11: 'genDiagFunLog之opt.safeKeys(轉接器對safe頂層鍵之白名單過濾)全在轉接器內執行(wsemi之genDiagFunLog.mjs), 本套件src只引入getDiag與getDiagSecrets(兩者皆不引入genDiagFunLog), 不傳也不讀opt.safeKeys, 其SAFE_KEYS為不匯出之區域常數(WOrmMdb.mjs, 見O15); 經本套件之路徑(使用端以轉接器之funLog接管)即A07接線, 本套件對safe的貢獻只有固定鍵(stmt、mode、name、type與errType、errCode)',
     C14: 'getDiagBriefErr之types宣告(pg之DatabaseError形態): 本套件之getDiag宣告只有secrets、patterns:[mdbUrl]、safeKeys, 不宣告codes與types, 驅動錯誤之errType恆為Error',
     U22: 'getDiagSecrets之conns(連線位址依內容分類): 本套件以urls(opt.url)、username、password、paths分別宣告秘密來源, 不用conns',
+    R28: 'maskDiagErr對持有共用連線資源(agent、socket、http2之Session、undici分派器)之錯誤值: 本套件之reject經maskDiagErr(src/WOrmMdb.mjs之outErr→diag.err), 惟下層之錯誤不持有上述物件: connMDB.exe之錯誤由src/jet.mjs以字串轉出(err.toString()與回應檔之字串); 首次下載執行檔(ensureBins→wsemi fsEnsureBins)之網路錯誤改附固定詞彙加錯誤碼之Error、不附原物件; 記憶體查詢之sequelize用sqlite, 無網路連線',
 }
 
 
