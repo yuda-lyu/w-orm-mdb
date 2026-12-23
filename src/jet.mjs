@@ -47,6 +47,10 @@ const codesTryOpen = [3734, 3050, 3045, 3031, 3049, 3356]
 const ERR_NO_RES = 'connMDB.exe did not produce result file'
 
 
+//非Windows時之固定詞彙reject(connMDB.exe為Windows執行檔; 先於取得執行檔檢查, 不下載), WOrmMdb之outErr據以原樣交出
+const ERR_NOT_WIN = 'operating system is not windows'
+
+
 /**
  * 等待指定毫秒
  *
@@ -68,10 +72,14 @@ const fnExe = `connMDB.exe`
  *
  * 註: 每次呼叫皆經ensureBins, 其於本行程首次使用時校驗大小與SHA-256, 之後以檔案識別判定未變者不重複雜湊
  * 註: 取得失敗(離線缺檔, 下載失敗, 雜湊不符等)時reject帶code之Error, 此時尚未執行任何指令
+ * 註: 非Windows時reject固定訊息ERR_NOT_WIN, 不下載執行檔
  *
  * @ignore
  */
 async function getProg() {
+    if (process.platform !== 'win32') {
+        return Promise.reject(ERR_NOT_WIN)
+    }
     let bins = await ensureBins({ names: fnExe })
     return bins[fnExe]
 }
@@ -263,4 +271,4 @@ function jetOpen(db) {
 
 
 export default jetOpen
-export { CODE_DUP_KEY, ERR_NO_RES }
+export { CODE_DUP_KEY, ERR_NO_RES, ERR_NOT_WIN }

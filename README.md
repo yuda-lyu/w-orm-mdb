@@ -33,7 +33,7 @@ An operator for access mdb database in nodejs.
 npm i w-orm-mdb
 ```
 
-> **Zero-install requirement:** Runs on Windows only. The package operates mdb files through `connMDB.exe` (downloaded and verified on first use, see [External executable](#external-executable)), which uses the Windows built-in Jet 4.0 engine and built-in .NET Framework 4.x — no need to install AccessDatabaseEngine, Java or any SDK. Supports `.mdb` (Jet4, Access 2000-2003 format, max 2GB) including password-protected files; `.accdb` is not supported.
+> **Zero-install requirement:** Runs on Windows only; on other systems the package can be installed and imported, and every database operation rejects with `operating system is not windows` without downloading anything. The package operates mdb files through `connMDB.exe` (downloaded and verified on first use, see [External executable](#external-executable)), which uses the Windows built-in Jet 4.0 engine and built-in .NET Framework 4.x — no need to install AccessDatabaseEngine, Java or any SDK. Supports `.mdb` (Jet4, Access 2000-2003 format, max 2GB) including password-protected files; `.accdb` is not supported.
 
 ### External executable
 

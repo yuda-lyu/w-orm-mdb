@@ -1,6 +1,6 @@
 import path from 'path'
 import fs from 'fs'
-import jetOpen, { CODE_DUP_KEY, ERR_NO_RES } from './jet.mjs'
+import jetOpen, { CODE_DUP_KEY, ERR_NO_RES, ERR_NOT_WIN } from './jet.mjs'
 import ensureBins from './ensureBins.mjs'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import get from 'lodash-es/get.js'
@@ -391,7 +391,7 @@ function WOrmMdb(opt = {}) {
      * 取整批性錯誤之對外值，供整批reject與error事件使用(R-DIAG，dspec〈診斷輸出與遮罩〉D3)
      *
      * 註: 本套件以固定詞彙產生之錯誤原樣交出——經w-orm-reladb之ownErr登記之Error(本套件與其cvFind所拋、wsemi之cvOrmFind經normFind登記者)、
-     * 本實例初始化失敗之si.err(已於initAdodb處置)、固定之字串訊息(ERR_NO_RES、ERR_NOT_ARR)：固定字串經遮罩挖空可反推短密碼(如密碼為invalid時invalid find被切碎)
+     * 本實例初始化失敗之si.err(已於initAdodb處置)、固定之字串訊息(ERR_NO_RES、ERR_NOT_WIN、ERR_NOT_ARR)：固定字串經遮罩挖空可反推短密碼(如密碼為invalid時invalid find被切碎)
      * 註: 其餘(Jet引擎與connMDB.exe之錯誤文字、執行檔之取得或執行失敗、sequelize、呼叫端數據之getter或toString、Proxy陷阱等外來值)一律經diag.err，
      * 含憑證者為遮罩後之副本(錯誤類別與instanceof不變)，否則為原值；判定依來源登記而不依內容
      *
@@ -404,7 +404,7 @@ function WOrmMdb(opt = {}) {
         if (isOwnErr(err)) {
             return err
         }
-        if (typeof err === 'string' && (err === ERR_NO_RES || err === ERR_NOT_ARR || (si !== null && err === get(si, 'err')))) {
+        if (typeof err === 'string' && (err === ERR_NO_RES || err === ERR_NOT_WIN || err === ERR_NOT_ARR || (si !== null && err === get(si, 'err')))) {
             return err
         }
         return diag.err(err)

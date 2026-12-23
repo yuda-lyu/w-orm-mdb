@@ -1,14 +1,14 @@
 {
   "name": "w-orm-mdb",
-  "version": "1.0.123",
+  "version": "1.0.124",
   "description": "以Access mdb檔為後端之w-orm系列資料庫操作套件(限Windows)",
   "main": "dist/w-orm-mdb.umd.js",
   "dependencies": {
-    "w-orm-reladb": "^1.1.102",
-    "wsemi": "^1.9.120"
+    "w-orm-reladb": "^1.1.103",
+    "wsemi": "^1.9.124"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.41"
+    "w-package-tools": "^1.1.42"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",

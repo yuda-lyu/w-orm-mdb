@@ -50,3 +50,12 @@
 2. 每次 `runOnce` 皆呼叫 `ensureBins`(含 lock 競爭重試之每一輪),其成本為 wsemi 對已校驗檔之檔案識別比對,不重複雜湊;如需量測見 experience〈bin-mdb〉。
 3. `WORM_SRC_DIR` 指向之 src 副本,其上一層須有 `bin/manifest.json` 與 `bin-cache/`(`srcDir.mjs` 註解);「修前紅」用之 HEAD 舊版 src 副本則仍依 cwd 之 `./src/connMDB.exe` 尋找(已不存在,須另行提供)。
 4. 專案 `CLAUDE.md` 之〈exe 重編方式〉(輸出 `../src/connMDB.exe`)與 README 改動範圍描述尚未同步(`CLAUDE.md` 非本輪可改,已列入報告待裁示)。
+
+## R-BIN-NOTWIN 非 Windows 之拒絕(2026-12-23)
+
+- **規則**:本套件之執行檔皆為 Windows 版;實際執行之入口於取得執行檔(下載)、刪除、寫檔之前檢查 `process.platform`,非 `win32` 即以固定訊息 `operating system is not windows` 拒絕(與 w-ffmpeg、w-html2docx 相同).`import` 不拋錯;`ensureBins`(預先取得執行檔)不受限,供於他機備妥離線鏡像;無效參數之訊息優先.
+- **站點**(全集):`src/jet.mjs` 之 `getProg`(所有資料庫操作皆經此).訊息常數 `ERR_NOT_WIN` 經 `outErr` 原樣交出,不受密碼遮蔽影響.
+- **why**:於 Linux 安裝本套件而未用到該功能者不受影響;用到時若不檢查,會先下載 Windows 執行檔再以系統錯誤(`spawn EACCES`)失敗,看不出原因.
+- **盤點**:`git grep -nE "ensureBins\(|ensureTools\(" -- src`,每個會接著執行該檔之呼叫端,其前須有平台檢查.
+- **測試**:`test/unit-notWindows.test.mjs`(改寫 `process.platform`、離線且空快取;拿掉檢查即轉紅).
+

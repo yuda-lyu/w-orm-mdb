@@ -31,6 +31,7 @@
 
 ## 外部執行檔(R-BIN)現況
 
+- 非 Windows 時,執行類函數於下載與寫檔之前以 `operating system is not windows` 拒絕;`import` 與 `ensureBins` 不受限(R-BIN-NOTWIN,`test/unit-notWindows.test.mjs`,2026-12-23;未發布).
 - `connMDB.exe` **不隨 npm 包發布**;包內只有 `bin/manifest.json`(pinned,`commit` 3ca537c26e10dbe9009d2e4f79f05576adfa21a8,sha256 `aa58592a…a4b1`,11776 位元組)。`src/connMDB.exe` 已移除,執行檔在 `bin/connMDB.exe`(入 git;`.gitattributes` `bin/** binary`)。
 - 取得入口 `src/ensureBins.mjs`(wsemi `fsEnsureBins`);`jet.mjs` 每次 `runOnce` 經 `getProg()`;預設快取 `<套件根>/bin-cache/<sha256>/connMDB.exe`,環境變數 `W_BIN_CACHE`、`W_BIN_MIRROR`、`W_BIN_OFFLINE`;`WOrmMdb.ensureBins()` 供預先取得。Jet 中介檔改寫 `os.tmpdir()`。
 - 改 exe 之流程見 R-BIN-02(兩步提交);`srcCs/build.bat` 輸出已改 `..\bin\connMDB.exe`。
