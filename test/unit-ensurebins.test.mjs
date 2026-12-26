@@ -10,7 +10,7 @@ import ensureBins from '../src/ensureBins.mjs'
 import wo from '../src/WOrmMdb.mjs'
 
 
-//規格: 外部執行檔之存放下載校驗與離線(制式規格, C:\opensrcOper\dspec\外部執行檔之存放下載校驗與離線.md) D1~D4、O1~O3、E2、§8 T3~T7(T8為主幹模式, 本套件為釘選模式不適用)
+//規格: 外部執行檔之存放下載校驗與離線(主控之跨套件規格) D1~D4、O1~O3、E2、§8 T3~T7(T8為主幹模式, 本套件為釘選模式不適用)
 //以本機HTTP伺服器扮GitHub(raw.githubusercontent.com)與HTTP鏡像, 以本地資料夾扮鏡像, 全程不連外網; 下載與校驗之細節由wsemi之測試涵蓋, 本檔驗本套件接線:
 //  清單(bin/manifest.json)與釘選網址、快取位置、環境變數、離線錯誤格式, 以及jet.mjs經ensureBins取得執行檔並實際執行
 //註: 取得流程不執行exe故與平台無關; 整合案例(實際執行exe)僅Windows

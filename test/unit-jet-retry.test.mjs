@@ -1,10 +1,8 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
-import crypto from 'crypto'
-import { spawnSync } from 'child_process'
-import { pathToFileURL } from 'url'
 import { isWindows } from './unit-setup.mjs'
+import { setupFakeRoot } from './tools/fakeRoot.mjs'
 import jetOpenReal from '../src/jet.mjs'
 
 
@@ -16,7 +14,7 @@ import jetOpenReal from '../src/jet.mjs'
 //  R-OPEN-05 (真實 Jet) 錯誤密碼 3031 用盡重試後仍回報(約2~3秒); 開啟失敗時 exe 一律中止其後指令(令 openFailed 恆代表零語句已執行, 為 R-OPEN-01 重試安全之前提)
 //
 //做法: 以假執行檔(test/tools/fakeConnMDB.cs, 依腳本檔逐次回傳預寫之結果檔內容並記錄次數與每次收到之輸入)取代connMDB.exe,
-//      於 test/temp-jet-retry/ 下建一份套件根(src/jet.mjs、src/ensureBins.mjs 為 src/ 之逐位元組複本, 清單與快取指向假執行檔),
+//      於 test/temp-jet-retry/ 下建一份套件根(見 test/tools/fakeRoot.mjs),
 //      令受測之 jet.mjs 走完整之 ensureBins → execProcess → 結果檔讀取路徑, 不改任何受測原始碼, 不需真實之 Jet 競爭即可確定性地重現各結果序列
 //註: 機率性之併發失敗無法穩定重現, 故以序列注入(R-OPEN-01~04); R-OPEN-05 則直接用真實 src/jet.mjs 與真實執行檔;
 //    真實 Jet 之併發另見 unit-concurrency、unit-instance-lifecycle,經公開 API 之密碼錯誤另見 unit-encryption
@@ -50,9 +48,9 @@ function openFail(code, msg) {
     return { ok: false, stopped: true, rolledBack: false, openFailed: true, error: m, results: [rr] }
 }
 
-//success
+//success, 逐筆結果與CMDS之兩筆指令一一對應
 function success(n = 1) {
-    return { ok: true, stopped: false, rolledBack: false, openFailed: false, error: null, results: [{ ok: true, n }] }
+    return { ok: true, stopped: false, rolledBack: false, openFailed: false, error: null, results: [{ ok: true, n }, { ok: true, n }] }
 }
 
 
@@ -62,43 +60,12 @@ if (isWindows()) {
         this.timeout(120000)
 
         let fd = path.resolve('./test/temp-jet-retry')
-        let fdScripts = path.join(fd, 'scripts')
+        let fake = null
         let jet = null
-        let seq = 0
 
         before(async function() {
-
-            //先清殘留再建
-            fs.rmSync(fd, { recursive: true, force: true })
-            fs.mkdirSync(path.join(fd, 'root/src'), { recursive: true })
-            fs.mkdirSync(path.join(fd, 'root/bin'), { recursive: true })
-            fs.mkdirSync(fdScripts, { recursive: true })
-
-            //編譯假執行檔(Windows內建csc, 與connMDB.exe之建置方式相同)
-            let csc = path.join(process.env.windir || 'C:\\Windows', 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe')
-            let fpExe = path.join(fd, 'root/bin/connMDB.exe')
-            let rc = spawnSync(csc, ['-nologo', '-optimize+', `-out:${fpExe}`, path.resolve('./test/tools/fakeConnMDB.cs')], { encoding: 'utf8', windowsHide: true })
-            assert.strict.strictEqual(rc.status, 0, `csc編譯假執行檔失敗: ${rc.stdout}${rc.stderr}`)
-
-            //清單與快取(離線; W_BIN_OFFLINE由unit-setup載入之binEnv設定)
-            let buf = fs.readFileSync(fpExe)
-            let sha = crypto.createHash('sha256').update(buf).digest('hex')
-            fs.writeFileSync(path.join(fd, 'root/bin/manifest.json'), JSON.stringify({
-                schema: 1,
-                pkg: 'w-orm-mdb',
-                mode: 'pinned',
-                repo: 'yuda-lyu/w-orm-mdb',
-                commit: 'a'.repeat(40),
-                files: [{ name: 'connMDB.exe', path: 'bin/connMDB.exe', sha256: sha, size: buf.length }],
-            }), 'utf8')
-            let fdCache = path.join(fd, 'root/bin-cache', sha)
-            fs.mkdirSync(fdCache, { recursive: true })
-            fs.copyFileSync(fpExe, path.join(fdCache, 'connMDB.exe'))
-
-            //受測原始碼之逐位元組複本
-            fs.copyFileSync(path.resolve('./src/jet.mjs'), path.join(fd, 'root/src/jet.mjs'))
-            fs.copyFileSync(path.resolve('./src/ensureBins.mjs'), path.join(fd, 'root/src/ensureBins.mjs'))
-            let { default: jetOpen } = await import(pathToFileURL(path.join(fd, 'root/src/jet.mjs')).href)
+            fake = setupFakeRoot(fd)
+            let { default: jetOpen } = await fake.importFake('jet.mjs')
             jet = jetOpen({ path: path.join(fd, 'no-such.mdb'), password: '' })
         })
 
@@ -112,22 +79,7 @@ if (isWindows()) {
 
         //play, 依序回放lines(第k次呼叫exe得第k行), 回傳{res,err,n(exe被呼叫次數),inputs(每次收到之輸入)}
         async function play(lines, cmds, opt) {
-            let fp = path.join(fdScripts, `s${++seq}.txt`)
-            fs.writeFileSync(fp, lines.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
-            process.env.FAKE_MDB_SCRIPT = fp
-            let res = null
-            let err = null
-            try {
-                res = await jet.run(cmds, opt)
-            }
-            catch (e) {
-                err = e
-            }
-            delete process.env.FAKE_MDB_SCRIPT
-            let n = Number(fs.readFileSync(`${fp}.n`, 'utf8'))
-            let inputs = fs.readFileSync(`${fp}.log`, 'utf8').split('\n').filter((s) => s !== '').map((s) => JSON.parse(s))
-            let times = fs.readFileSync(`${fp}.t`, 'utf8').split('\n').filter((s) => s !== '').map((s) => s.split(' ').map(Number))
-            return { res, err, n, inputs, times }
+            return fake.play(lines, () => jet.run(cmds, opt))
         }
 
         const CMDS = [
@@ -200,17 +152,10 @@ if (isWindows()) {
 
             it('經 execute/query 者 reject 為錯誤訊息字串(形狀同重試前, 不是Error物件)', async function() {
                 for (let call of [(j) => j.execute('DELETE FROM t'), (j) => j.query('SELECT 1')]) {
-                    let fp = path.join(fdScripts, `s${++seq}.txt`)
-                    fs.writeFileSync(fp, JSON.stringify(openFail(3031)) + '\n', 'utf8')
-                    process.env.FAKE_MDB_SCRIPT = fp
-                    let err = null
-                    await call(jet).catch((e) => {
-                        err = e
-                    })
-                    delete process.env.FAKE_MDB_SCRIPT
+                    let { err, n } = await fake.play([openFail(3031)], () => call(jet))
                     assert.strict.strictEqual(typeof err, 'string')
                     assert.strict.strictEqual(err, MSG[3031])
-                    assert.strict.strictEqual(Number(fs.readFileSync(`${fp}.n`, 'utf8')), N_TRY)
+                    assert.strict.strictEqual(n, N_TRY)
                 }
             })
 
@@ -339,8 +284,11 @@ if (isWindows()) {
             })
 
             it('query 指令: 每次嘗試之輸出檔路徑各自獨立(含不同id), 其餘相同', async function() {
+                //查詢成功者執行檔恆寫出輸出檔並回報列數(count), 故第2次以動作檔寫出0列之輸出檔
                 let cmds = [{ type: 'query', sql: 'SELECT * FROM t' }]
-                let { n, inputs } = await play([openFail(3049), success()], cmds)
+                let ok = { ...success(), results: [{ ok: true, count: 0 }] }
+                let { err, n, inputs } = await fake.play([openFail(3049), ok], () => jet.run(cmds), [null, ['out 0 ']])
+                assert.strict.strictEqual(err, null)
                 assert.strict.strictEqual(n, 2)
                 assert.strict.notStrictEqual(inputs[0].cmds[0].fpOut, inputs[1].cmds[0].fpOut)
                 let norm = (v) => {

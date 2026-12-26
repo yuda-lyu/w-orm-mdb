@@ -2,7 +2,7 @@
 
 本檔為規則帳本 `rulebook.md` 之分檔(類型:連線開啟)。節號與標題為引用之錨。
 
-背景:本套件為 one-shot(每次 `jet.run` 啟動一次 `connMDB.exe`,各自開啟與關閉連線)。多連線併發開啟同一 mdb 時,Jet 間歇令**開啟階段**失敗;該次呼叫尚未執行任何語句(exe 於開啟失敗時一律中止其後 cmds,令回傳之 `openFailed: true` 恆代表「零語句已執行」),故 `jet.run` 可整批重試而不重複套用寫入。重試僅限白名單錯誤碼。
+背景:本套件為 one-shot(每次 `jet.run` 啟動一次 `connMDB.exe`,各自開啟與關閉連線)。多連線併發開啟同一 mdb 時,Jet 間歇令**開啟階段**失敗;該次呼叫尚未執行任何語句(exe 於開啟失敗時一律中止其後 cmds,令回傳之 `openFailed: true` 恆代表「零語句已執行」),故 `jet.run` 可整批重試而不重複套用寫入。重試僅限白名單錯誤碼。重試以 wsemi `pmRetry` 為之;逾時與讀取結果失敗(`rulebook_io.md` 之 R-TIMEOUT、R-ROWS)不重試,各次嘗試分別計時。
 
 ## 規則
 

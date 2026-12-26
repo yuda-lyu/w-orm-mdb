@@ -74,6 +74,35 @@ if (isWindows()) {
             assert.strict.deepStrictEqual(res, { n: 2, nDeleted: 2, ok: 1 })
         })
 
+        it('帶條件時命中之判定依查詢當下: 查詢與刪除之間被改過而不再符合條件之列仍被刪除, 其間新增之符合者不刪', async function() {
+            let si = await w.init()
+            let run = si.jet.run
+            let other = wo(mkOpt(ss.fpStorage, { useStable: false })) //他方, 不經佇列(同行程之操作共用一個佇列, 於delAll期間排入者會等到其結束)
+            let n = 0
+            let instance = {
+                ...si,
+                jet: {
+                    ...si.jet,
+                    run: async (cmds, opt) => {
+                        if (cmds[0].sql.startsWith('DELETE')) { //已查得命中清單而尚未刪除
+                            n++
+                            await other.save({ id: 'c', value: 1 })
+                            await other.insert({ id: 'e', value: 99 })
+                        }
+                        return run(cmds, opt)
+                    },
+                },
+            }
+            try {
+                assert.strict.deepStrictEqual(await w.delAll({ value: { $gt: 25 } }, { instance }), { n: 2, nDeleted: 2, ok: 1 })
+            }
+            finally {
+                await si.close()
+            }
+            assert.strict.strictEqual(n, 1)
+            assert.strict.deepStrictEqual((await w.select()).map((v) => v.id).sort(), ['a', 'b', 'e'])
+        })
+
         it('刪除範圍與select(find)之結果一致: $nin', async function() {
             let find = { id: { $nin: ['a'] } }
             let expect = await w.select(find)

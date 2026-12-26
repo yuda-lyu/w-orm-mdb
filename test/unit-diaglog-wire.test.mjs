@@ -10,8 +10,8 @@ import { isWindows } from './unit-setup.mjs'
 
 
 //spec: sgud/rule/rulebook.md 之 R-DIAG-13(主控dspec〈診斷輸出與遮罩〉D3、設計§6.5、wsemi之R-DIAG-01): 對外錯誤值之接線(真Jet引擎)
-//  ①共用語料(wsemi/src/_diagCases.mjs)之wire案經本套件之站點重跑: 外來值由change訂閱函數拋出(emitChange之catch → 診斷細節), 或由呼叫端數據之getter於整批流程中拋出(→ 整批reject與error事件)
-//  ②外來值(Jet引擎與connMDB.exe之錯誤文字、執行檔之取得失敗、sequelize之錯誤、呼叫端數據之getter)含憑證者: 七函數與createStorage之整批reject、error事件之訊息、逐筆err皆不含憑證(含***),
+//  ①共用語料(wsemi/src/_diagCases.mjs)之wire案經本套件之站點重跑: 外來值由change訂閱函數拋出(emitChange之catch → 診斷細節), 或由呼叫端數據之欄位值於整批流程中拋出(→ 整批reject與error事件)
+//  ②外來值(Jet引擎與connMDB.exe之錯誤文字、執行檔之取得失敗、sequelize之錯誤、呼叫端數據之欄位值所拋出者)含憑證者: 七函數與createStorage之整批reject、error事件之訊息、逐筆err皆不含憑證(含***),
 //    整批reject之Error為副本(instanceof同類), 不含憑證者為原值; 單獨帳號與儲存路徑不遮(dspec Q3)
 //  ③本套件之固定詞彙(invalid find…、invalid id…、invalid data…、can not import model…)原樣: 密碼恰為其子字串時亦不被切碎(語料R07), 同實例之外來錯誤仍遮(對照)
 //  ④宣告: paths(資料庫檔案路徑, 只用於診斷細節)、patterns(mdbUrl)、mdb之無主機連線字串之@後片段(畸形網址片段)
@@ -107,33 +107,46 @@ let viaListener = async (v, ext = {}) => {
 }
 
 
-//rowThrow, 類別實例之一列: 原型上之getter(k)拋出v; 快照(flatRow)時之拋錯延後至該欄被讀取時(主鍵於預檢chkWf, 其餘欄於整批流程內產生寫入語句時)
-//自有之value令快照前之[無資料]判定為非空(只有原型getter之實例視同空物件而不處理)
-let rowThrow = (k, v, id) => {
-    class Row {
+//rowThrow, name欄之值為類別實例之一列, 其轉為文字(toString)時拋出v: 於整批流程內產生寫入語句時發生
+//(列本身之繼承getter不被讀取, 故不能作為外來錯誤之來源, 見R-WF-04)
+let rowThrow = (v, id) => {
+    class Val {
         constructor() {
             this.value = 1
-            if (k !== 'id') {
-                this.id = id
-            }
+        }
+
+        toString() {
+            throw v
         }
     }
-    Object.defineProperty(Row.prototype, k, {
-        get() {
-            throw v
-        },
-        configurable: true,
-    })
-    return new Row()
+    return { id, name: new Val() }
 }
 
 
-//viaBatch, 外來值v由呼叫端數據之name欄getter於insert之整批流程中拋出 → reject值與error事件
+//rowThrowWf, name欄之值為類別實例之一列, 其原型上之可列舉getter拋出v: 於預檢(chkWf)走訪巢狀值時發生
+let rowThrowWf = (v, id) => {
+    class Val {
+        constructor() {
+            this.value = 1
+        }
+    }
+    Object.defineProperty(Val.prototype, 'x', {
+        get() {
+            throw v
+        },
+        enumerable: true,
+        configurable: true,
+    })
+    return { id, name: new Val() }
+}
+
+
+//viaBatch, 外來值v由呼叫端數據之name欄之值於insert之整批流程中拋出 → reject值與error事件
 let viaBatch = async (v, url = URL_C, fn = 'insert') => {
     let w = mk(url, 'users')
     let evs = withEvents(w)
     let id = `B${seq++}`
-    let row = rowThrow('name', v, id)
+    let row = rowThrow(v, id)
     let r = await settle(w[fn](fn === 'insertBulk' ? [row] : row))
     assert.ok(Object.prototype.hasOwnProperty.call(r, 'err'), `${fn}應reject`)
     assert.strictEqual(evs.length, 1, `${fn}應發出一次error事件`)
@@ -206,7 +219,7 @@ if (isWindows()) {
                 assert.strictEqual(verify(c, out, ctx), null)
             })
 
-            it('R01 不含憑證之外來錯誤由數據之getter拋出 → insert之reject為同一物件, error事件為其訊息', async function() {
+            it('R01 不含憑證之外來錯誤由數據之欄位值拋出 → insert之reject為同一物件, error事件為其訊息', async function() {
                 let c = cases.find((x) => x.id === 'R01')
                 let ctx = mkCtx({ util: true })
                 let e = c.make(ctx)
@@ -216,7 +229,7 @@ if (isWindows()) {
                 assert.strictEqual(evs[0][2], 'timeout')
             })
 
-            it('R04 含密碼之字串由數據之getter拋出 → insert之reject為遮罩後字串, error事件同', async function() {
+            it('R04 含密碼之字串由數據之欄位值拋出 → insert之reject為遮罩後字串, error事件同', async function() {
                 let c = cases.find((x) => x.id === 'R04')
                 let ctx = mkCtx({ util: true })
                 let { r, evs } = await viaBatch(c.make(ctx))
@@ -224,7 +237,7 @@ if (isWindows()) {
                 assert.strictEqual(evs[0][2], 'failed ***')
             })
 
-            it('R11 錯誤自帶path為儲存路徑: reject(數據之getter)為同一物件(不遮路徑, Q3), detail(change訂閱函數)遮之', async function() {
+            it('R11 錯誤自帶path為儲存路徑: reject(數據之欄位值)為同一物件(不遮路徑, Q3), detail(change訂閱函數)遮之', async function() {
                 let c = cases.find((x) => x.id === 'R11')
                 let ctx = mkCtx({ util: true })
                 let e = c.make(ctx)
@@ -233,7 +246,7 @@ if (isWindows()) {
                 assert.strictEqual(verify(c, { p: e.path, e, r, c: detail }, ctx), null)
             })
 
-            it('R12 單獨帳號出現於外來錯誤: reject(數據之getter)為同一物件(不遮), detail(change訂閱函數)遮之', async function() {
+            it('R12 單獨帳號出現於外來錯誤: reject(數據之欄位值)為同一物件(不遮), detail(change訂閱函數)遮之', async function() {
                 let c = cases.find((x) => x.id === 'R12')
                 let ctx = mkCtx({ util: true })
                 let e = c.make(ctx)
@@ -412,27 +425,27 @@ if (isWindows()) {
                 assert.deepStrictEqual(evs, ['insert', 'insertBulk', 'save', 'del'].map((fn) => [fn, null, 'invalid data: must be a readable value']))
             })
 
-            it('預檢(chkWf): 主鍵getter(延後之拋錯)拋出含憑證之錯誤 → insert、insertBulk、save、del之reject與error事件皆遮罩', async function() {
+            it('預檢(chkWf): 巢狀值之getter拋出含憑證之錯誤 → insert、insertBulk、save之reject與error事件皆遮罩', async function() {
                 let w = mk(URL_X, 'users')
                 let evs = withEvents(w)
-                for (let fn of ['insert', 'insertBulk', 'save', 'del']) {
-                    let row = rowThrow('id', new Error(`pk getter ${PW}`))
+                for (let fn of ['insert', 'insertBulk', 'save']) {
+                    let row = rowThrowWf(new Error(`nested getter ${PW}`), 'wf')
                     let r = await settle(w[fn](fn === 'insertBulk' ? [row] : row))
                     assert.ok(r.err instanceof Error, `${fn}應reject Error: ${String(r.err)}`)
-                    assert.strictEqual(r.err.message, 'pk getter ***', fn)
+                    assert.strictEqual(r.err.message, 'nested getter ***', fn)
                 }
-                assert.deepStrictEqual(evs.map((e) => [e[0], e[2]]), [['insert', 'pk getter ***'], ['insertBulk', 'pk getter ***'], ['save', 'pk getter ***'], ['del', 'pk getter ***']])
+                assert.deepStrictEqual(evs.map((e) => [e[0], e[2]]), [['insert', 'nested getter ***'], ['insertBulk', 'nested getter ***'], ['save', 'nested getter ***']])
             })
 
-            it('整批流程: 欄位getter(延後之拋錯)拋出含憑證之錯誤 → insert、insertBulk、save之reject與error事件皆遮罩(連線字串整串為***), 資料庫不變', async function() {
+            it('整批流程: 欄位值拋出含憑證之錯誤 → insert、insertBulk、save之reject與error事件皆遮罩(連線字串整串為***), 資料庫不變', async function() {
                 let ids = []
                 for (let fn of ['insert', 'insertBulk', 'save']) {
-                    let { r, evs, id } = await viaBatch(new Error(`col getter ${URL_X} ${PW}`), URL_X, fn)
+                    let { r, evs, id } = await viaBatch(new Error(`col value ${URL_X} ${PW}`), URL_X, fn)
                     ids.push(id)
                     assert.ok(r instanceof Error, fn)
-                    assert.strictEqual(r.message, 'col getter *** ***', fn)
+                    assert.strictEqual(r.message, 'col value *** ***', fn)
                     assert.strictEqual(evs[0][0], fn)
-                    assert.strictEqual(evs[0][2], 'col getter *** ***')
+                    assert.strictEqual(evs[0][2], 'col value *** ***')
                 }
                 let rs = await mk(URL_X, 'users').select({ id: { $in: ids } })
                 assert.deepStrictEqual(rs, [])
@@ -454,24 +467,31 @@ if (isWindows()) {
                 assert.strictEqual(r.err.message, 'bulkCreate failed *** ***')
             })
 
-            it('sequelize之關閉失敗(initAdodb之close): 拋出含憑證之錯誤 → selectByPk之reject為遮罩後副本', async function() {
+            it('sequelize之關閉失敗(initAdodb之close): 拋出含憑證之錯誤 → selectByPk之結果不變(R-LIFE-05), 診斷之細節與由呼叫端直接呼叫close之reject皆為遮罩後副本', async function() {
+                let got = []
                 let orig = Sequelize.prototype.close
                 Sequelize.prototype.close = async function() {
                     await orig.call(this)
                     throw new Error(`close failed ${PW}`)
                 }
                 let r
+                let r2
                 try {
-                    r = await settle(mk(URL_X, 'users').selectByPk('nope'))
+                    let w = mk(URL_X, 'users', { funLog: (...a) => got.push(a) })
+                    r = await settle(w.selectByPk('nope'))
+                    r2 = await settle((await w.init()).close())
                 }
                 finally {
                     Sequelize.prototype.close = orig
                 }
-                assert.ok(r.err instanceof Error, String(r.err))
-                assert.strictEqual(r.err.message, 'close failed ***')
+                assert.deepStrictEqual(r, { ok: null })
+                assert.deepStrictEqual(got.map((a) => [a[0], a[1], a[2].message]), [['sequelize close failed', { mode: 'selectByPk', errType: 'Error' }, 'close failed ***']])
+                assert.ok(r2.err instanceof Error, String(r2.err))
+                assert.strictEqual(r2.err.message, 'close failed ***')
             })
 
-            it('initSequelize之外來失敗(匯入失敗後關閉拋錯): si.err為遮罩後字串, select之reject與init回傳之err皆同', async function() {
+            it('匯入model失敗後之關閉亦失敗(外來值含憑證): select之reject與init回傳之err仍為匯入失敗之固定詞彙, 診斷之細節遮罩', async function() {
+                let got = []
                 let orig = Sequelize.prototype.close
                 Sequelize.prototype.close = async function() {
                     await orig.call(this)
@@ -480,15 +500,20 @@ if (isWindows()) {
                 let r
                 let si
                 try {
-                    let w = mk(URL_X, 'nomodel')
+                    let w = mk(URL_X, 'nomodel', { funLog: (...a) => got.push(a) })
                     r = await settle(w.select())
                     si = await w.init()
                 }
                 finally {
                     Sequelize.prototype.close = orig
                 }
-                assert.strictEqual(r.err, 'close failed ***')
-                assert.strictEqual(si.err, 'close failed ***')
+                let fixed = 'can not import model: nomodel, need to use genModelsByDB, genModelsByTabs or create nomodel.js'
+                assert.strictEqual(r.err, fixed)
+                assert.strictEqual(si.err, fixed)
+                assert.deepStrictEqual(got.map((a) => [a[0], a[1], a[2].message]), [
+                    ['sequelize close failed', { mode: 'init', errType: 'Error' }, 'close failed ***'],
+                    ['sequelize close failed', { mode: 'init', errType: 'Error' }, 'close failed ***'],
+                ])
             })
 
             //wsemi 1.9.64起(輸入參數之檢測機制V20)ensureBins離線缺檔之訊息只含檔名, 不再帶快取路徑; 原案驗「訊息內含憑證字樣之快取路徑經diag.err遮罩為cache-***」之前提已不存在,

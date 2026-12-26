@@ -40,6 +40,20 @@ const OPS_RANGE = ['$gt', '$gte', '$lt', '$lte']
 
 
 /**
+ * 判定欄名是否為主鍵欄，不分大小寫(R-PKNAME-01)
+ *
+ * 註: Jet之欄名不分大小寫，與主鍵欄名只差大小寫者即主鍵欄本身，寫入該欄即改寫主鍵
+ *
+ * @param {String} name 輸入欄名
+ * @param {String} pk 輸入主鍵欄位名
+ * @returns {Boolean} 回傳是否為主鍵欄布林值
+ */
+function isPkCol(name, pk) {
+    return name.toLowerCase() === pk.toLowerCase()
+}
+
+
+/**
  * 取主鍵欄型別類別
  *
  * @param {Object} attrs 輸入model之rawAttributes
@@ -47,7 +61,7 @@ const OPS_RANGE = ['$gt', '$gte', '$lt', '$lte']
  * @returns {String} 回傳'str'、'int'、'flt'或'other'
  */
 function getPkType(attrs, pk) {
-    let k = get(attrs, `${pk}.type.key`, '')
+    let k = get(attrs, [pk, 'type', 'key'], '')
     if (TPS_STR.indexOf(k) >= 0) {
         return 'str'
     }
@@ -166,6 +180,22 @@ function kFast(v) {
 
 
 /**
+ * 寬鬆鍵: 去寬度與相容字形之別(NFKC)、尾端半形空白、大小寫與平片假名之別
+ *
+ * 註: 只用以縮小詢問Jet之範圍(多筆insert核對同批內之變體), 會多判亦會少判, 不得據以認定主鍵相等
+ * 註: 先轉大寫再轉小寫, 令ß與ss、ς與σ歸於同一鍵
+ *
+ * @param {String|Number} v 輸入主鍵值
+ * @returns {String} 回傳寬鬆鍵字串
+ */
+function kLoose(v) {
+    return String(v).normalize('NFKC').replace(/ +$/, '').toUpperCase().toLowerCase().replace(/[\u30a1-\u30f6]/g, (c) => {
+        return String.fromCharCode(c.charCodeAt(0) - 0x60)
+    })
+}
+
+
+/**
  * 產生記憶體過濾表之原列序號欄名稱, 附加亂數令其不與使用者之欄位或條件同名
  *
  * @param {Object} attrs 輸入model之rawAttributes
@@ -174,7 +204,7 @@ function kFast(v) {
 function genInnerKeys(attrs) {
     for (let i = 0; i < 100; i++) {
         let wi = `${KEY_WI}_${Math.random().toString(36).slice(2, 10)}`
-        if (get(attrs, wi) === undefined) {
+        if (get(attrs, [wi]) === undefined) {
             return { wi }
         }
     }
@@ -430,10 +460,12 @@ export {
     TPS_FLT,
     LEN_TEXT_MAX,
     KEY_WI,
+    isPkCol,
     getPkType,
     chkPkWf,
     normPk,
     kFast,
+    kLoose,
     genInnerKeys,
     castPkFind,
     fillPkSlots

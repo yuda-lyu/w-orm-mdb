@@ -6,7 +6,7 @@ import fsGetBinManifestEntry from 'wsemi/src/fsGetBinManifestEntry.mjs'
 import fsEnsureBins from 'wsemi/src/fsEnsureBins.mjs'
 
 
-//規格: 外部執行檔之存放下載校驗與離線(制式規格, C:\opensrcOper\dspec\外部執行檔之存放下載校驗與離線.md) S1、S2、S5、M1、M2、M4、§8 T1、T2
+//規格: 外部執行檔之存放下載校驗與離線(主控之跨套件規格) S1、S2、S5、M1、M2、M4、§8 T1、T2
 //本檔與平台無關(不執行exe), CI(ubuntu)亦跑
 //註: 清單讀取放在it內, 缺清單時以個別案例失敗呈現, 不使整個檔載入失敗
 

@@ -730,7 +730,8 @@ if (isWindows()) {
                 assert.ok(sc.errCode === undefined || /^E[A-Z]+$/.test(sc.errCode), `errCode應為機器代碼: ${sc.errCode}`)
             })
 
-            it('logDetail輸出(標籤, 細節): 產生之檔案路徑、存檔失敗之錯誤副本(其自帶之path於細節遮罩, wsemi之動態秘密); funLog收(label, safe, detail)且不寫console', async function() {
+            //存檔失敗之細節: wsemi 1.9.127起其檔案函數對作業系統錯誤改回固定詞彙加機器代碼之Error(不含路徑, 亦無path屬性), 原期望[路徑於訊息內遮為***]之前提已不存在, 改驗該固定詞彙、代碼與不含路徑
+            it('logDetail輸出(標籤, 細節): 產生之檔案路徑、存檔失敗之錯誤(固定詞彙加機器代碼, 不含路徑); funLog收(label, safe, detail)且不寫console', async function() {
                 let w1 = mk({ logDetail: true })
                 let cp = await capture(async () => {
                     w1.genModelsByTabs(fdOut, tabs('tgen3'), { type: 'js' })
@@ -740,7 +741,9 @@ if (isWindows()) {
                 assert.ok(gen.length === 1 && gen[0].args.length === 2 && String(gen[0].args[1]).indexOf('tgen3.js') >= 0, flat(cp))
                 let sc = cp.lines.filter((l) => l.args[0] === 'save file catch')
                 assert.ok(sc.length === 1 && sc[0].args.length === 2 && sc[0].args[1] instanceof Error, flat(cp))
-                assert.ok(sc[0].args[1].message.indexOf('***') >= 0 && sc[0].args[1].message.indexOf('occtbl') < 0, `存檔失敗之錯誤路徑應於細節遮罩: ${sc[0].args[1].message}`)
+                assert.match(sc[0].args[1].message, /^operation failed \(code E[A-Z]+\)$/)
+                assert.ok(sc[0].args[1].message.indexOf(`(code ${sc[0].args[1].code})`) > 0, util.inspect(sc[0].args[1]))
+                assert.ok(util.inspect(sc[0].args[1]).indexOf('occtbl') < 0, '存檔失敗之細節不含檔案路徑')
 
                 let got = []
                 let w2 = mk({ funLog: (...a) => got.push(a) })

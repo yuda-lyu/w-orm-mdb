@@ -173,7 +173,7 @@
 
 ## 〔條件(find)之支援範圍〕(主控 2026-10-16 依使用者交辦寫入)
 
-- 系列盤點與處置原則:`C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md`.
+- 系列盤點與處置原則:主控之跨套件規格〈w-orm系列條件語法支援盤點〉.
 - 轉譯路徑(第 33 項批 2 起):入口先經 wsemi `cvOrmFind({ maxIn: 2000, maxList: 999 })` 取複本(R-WL);主鍵條件經 `castPkFind`(由 Jet 判定命中列,改寫為序號條件),其餘條件交 w-orm-reladb 之 `cvFind`(深引用,非主鍵條件之欄位型別/DATE/嚴格鍵單一擁有者),於記憶體 sqlite 過濾;delAll 帶條件呼叫同一 `findAll`(R-FIND;1.0.35 之自寫 `getUseFind` 已於第 32 項移除).
 - 支援範圍 = **系列白名單**(見下〔系列條件白名單〕):頂層(未給/`undefined`/`{}` 為全部,其餘非條件物件 reject)、欄位等值 `{欄: 純量}`、`$eq $ne $gt $gte $lt $lte`(純量)、`$in $nin`(純量陣列;`$in:[]` 恆假,`$nin:[]` reject)、文件層 `$and $or`;**1.0.36 曾支援而今 reject**:`$not`(欄位層與文件層)、`$nor`、`$regex`、`$options`、`$exists`、RegExp 值、陣列值即 `$in`、sequelize `Op` Symbol、`$in/$nin` 含 `null`、空 `$nin`、`$and:[{}]`/`$or:[{}]`、頂層 null/陣列/字串/數值(原視為 `{}`)、`undefined` 值等(完整清單見〈破壞性變更紀錄(第 33 項批 2)〉).
 - 不支援之處置:一律 reject(整批性,訊息 `invalid find: <原因> at [find…]`;R-WL).
@@ -185,11 +185,11 @@
 
 - **`delAll()` 不給條件就是全刪;給條件才是部分刪除.**「不給條件」指:未傳 find、傳 `undefined`、或傳空物件 `{}`——三者皆為全部(select 亦同).
 - **傳了值但不是條件物件者一律 reject**(使用者裁示 B):`null`、陣列、字串、數值、布林、函數、Date、RegExp、Map、Set、類別實例等,以整批性錯誤 reject,不得視同 `{}` 而全刪.適用於所有接受 find 之函數.
-- 規格出處:`C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md` 〈一之一〉.**已於第 33 項批 2 實作**(R-WL-02:`normFind` 回傳複本,非條件物件一律 reject).
+- 規格出處:主控之跨套件規格〈w-orm系列條件語法支援盤點〉之〈一之一〉.**已於第 33 項批 2 實作**(R-WL-02:`normFind` 回傳複本,非條件物件一律 reject).
 
 ## 〔系列條件白名單〕(使用者 2026-10-17 裁示;主控寫入)
 
-- 全文與定案細節在 `C:\opensrcOper\dspec\w-orm系列條件語法支援盤點.md`〈一之三〉;本節為摘要,兩者不一致時以 dspec 為準.
+- 全文與定案細節在主控之跨套件規格〈w-orm系列條件語法支援盤點〉之〈一之三〉;本節為摘要,兩者不一致時以 dspec 為準.
 - **只支援白名單,其他一律不支援(reject,整批性錯誤,不得靜默忽略)**:
   1. 頂層:未給、`undefined`、`{}` 為全部;其餘須為條件物件,否則 reject(〈delAll 與 find 之頂層語意〉).
   2. 欄位直接等值 `{欄: 純量}`,多欄隱含 AND.

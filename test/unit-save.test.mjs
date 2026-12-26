@@ -1,11 +1,13 @@
 import assert from 'assert'
-import wo from '../src/WOrmMdb.mjs'
+import { importSrc } from './tools/srcDir.mjs'
+import { mkStubInst, DataTypes } from './tools/stubInst.mjs'
 import { isWindows, setupStorage, cleanStorage, mkOpt } from './unit-setup.mjs'
 
 
 //spec: w-orm系列套件統一規格.md 之 save(data, option)
 //以主鍵為準更新既有數據, 未給之欄位保留; 主鍵不存在且option.autoInsert為true(預設)時改為插入
-//[內容相同]之判定基準為: 把待寫入物件合併進現值之後, 結果與現值相同
+//[內容相同]之判定基準為: 把待寫入物件合併進現值之後, 結果與現值相同; 值為undefined之欄視為未給, 不納入比較(sgud/rule/rulebook_io.md 之 R-SAVESAME-01)
+//內容相同者nModified為0且不送UPDATE
 
 
 let nm = 'save'
@@ -14,9 +16,11 @@ let ss = null
 if (isWindows()) {
     describe('WOrmMdb save', function() {
 
+        let wo = null
         let w = null
 
-        before(function() {
+        before(async function() {
+            wo = (await importSrc('WOrmMdb.mjs')).default
             ss = setupStorage(nm)
             w = wo(mkOpt(ss.fpStorage))
             w.on('error', function() {})
@@ -58,6 +62,29 @@ if (isWindows()) {
             assert.strict.deepStrictEqual(res2, [{ n: 1, nInserted: 0, nModified: 0, ok: 1 }])
         })
 
+        it('值為undefined之欄視為未給: 其餘欄與現值相同者nModified為0, 有變更者為1, 該欄保留現值', async function() {
+            let same = [{ n: 1, nInserted: 0, nModified: 0, ok: 1 }]
+            assert.strict.deepStrictEqual(await w.save({ id: 'a', name: 'A', value: undefined }), same)
+            assert.strict.deepStrictEqual(await w.save({ id: 'a', name: undefined, value: undefined }), same)
+            assert.strict.deepStrictEqual(await w.save({ id: 'a', name: 'A-mod', value: undefined }), [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }])
+            assert.strict.deepStrictEqual(await w.selectByPk('a'), { id: 'a', name: 'A-mod', value: 1 })
+            assert.strict.deepStrictEqual(await w.save({ id: 'a', value: null }), [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }], '對照: null為有值, 清空該欄')
+            assert.strict.strictEqual((await w.selectByPk('a')).value, null)
+        })
+
+        it('內容相同者(含有欄之值為undefined、有非model之欄)不送出任何寫入語句, 內容不同者只送一個UPDATE且不含undefined之欄', async function() {
+            let { inst, cmds } = mkStubInst({ id: DataTypes.STRING, name: DataTypes.TEXT, value: DataTypes.FLOAT }, (c) => c.type === 'query' ? { ok: true, count: 1, rows: [{ id: 'a', name: 'A', value: null }] } : { ok: true, n: 1 })
+            let writes = async (v) => {
+                cmds.length = 0
+                let [r] = await w.save(v, { instance: inst })
+                return [r.nModified, cmds.filter((c) => c.type !== 'query').map((c) => c.sql)]
+            }
+            for (let v of [{ id: 'a' }, { id: 'a', name: 'A' }, { id: 'a', name: 'A', value: undefined }, { id: 'a', name: undefined }, { id: 'a', value: null }, { id: 'a', name: 'A', other: 5 }]) {
+                assert.strict.deepStrictEqual(await writes(v), [0, []], JSON.stringify(v))
+            }
+            assert.strict.deepStrictEqual(await writes({ id: 'a', name: 'B', value: undefined }), [1, ['UPDATE [users] SET [name] = \'B\' WHERE [id] = \'a\'']])
+        })
+
         it('只給主鍵時視為內容相同', async function() {
             let res = await w.save({ id: 'a' })
             assert.strict.deepStrictEqual(res, [{ n: 1, nInserted: 0, nModified: 0, ok: 1 }])
@@ -67,6 +94,31 @@ if (isWindows()) {
             let res = await w.save({ id: 'a', name: 'A', value: 99 })
             assert.strict.deepStrictEqual(res, [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }])
             assert.strict.deepStrictEqual(await w.selectByPk('a'), { id: 'a', name: 'A', value: 99 })
+        })
+
+        it('同批內主鍵相同者以最後一筆為準, 較後者與庫內原內容相同時亦同', async function() {
+            let ok = { n: 1, nInserted: 0, nModified: 1, ok: 1 }
+
+            //較後者之內容即庫內原內容: 較前者將寫入, 故較後者須送出; 含主鍵只差大小寫者
+            assert.strict.deepStrictEqual(await w.save([{ id: 'a', name: 'X' }, { id: 'a', name: 'A' }]), [ok, ok])
+            assert.strict.deepStrictEqual(await w.selectByPk('a'), { id: 'a', name: 'A', value: 1 })
+            assert.strict.deepStrictEqual(await w.save([{ id: 'b', name: 'X' }, { id: 'B', name: 'B' }]), [ok, ok])
+            assert.strict.deepStrictEqual(await w.selectByPk('b'), { id: 'b', name: 'B', value: 2 })
+
+            //只給部份欄位者, 較前者所寫之他欄保留
+            assert.strict.deepStrictEqual(await w.save([{ id: 'a', name: 'X', value: 9 }, { id: 'a', name: 'A' }]), [ok, ok])
+            assert.strict.deepStrictEqual(await w.selectByPk('a'), { id: 'a', name: 'A', value: 9 })
+
+            //較前者未寫入(內容相同)者, 其後者仍依庫內內容判定; 只給主鍵者恆不寫入
+            let same = { n: 1, nInserted: 0, nModified: 0, ok: 1 }
+            assert.strict.deepStrictEqual(await w.save([{ id: 'b', name: 'B' }, { id: 'b', name: 'B' }]), [same, same])
+            assert.strict.deepStrictEqual(await w.save([{ id: 'b', name: 'Y' }, { id: 'b' }]), [ok, same])
+            assert.strict.deepStrictEqual(await w.selectByPk('b'), { id: 'b', name: 'Y', value: 2 })
+
+            //較前者寫入失敗者, 較後者照常寫入
+            let res = await w.save([{ id: 'b', name: 'Z', value: 'not-a-number' }, { id: 'b', name: 'Z' }])
+            assert.strict.deepStrictEqual([res[0].ok, res[1]], [0, ok])
+            assert.strict.deepStrictEqual(await w.selectByPk('b'), { id: 'b', name: 'Z', value: 2 })
         })
 
         it('主鍵不存在且autoInsert為true(預設)時改為插入', async function() {

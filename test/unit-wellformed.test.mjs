@@ -54,7 +54,7 @@ describe('WOrmMdb wellformed 純函數(R-WF-01)', function() {
 describe('WOrmMdb wellformed escVal最後防線(R-WF-02)', function() {
 
     it('字串進入SQL文字之唯一出口: 孤立代理拋錯且不回顯值, NUL維持現況(不由此拒收)', function() {
-        for (let v of [H, L, '\uD800', new String(H), { toString() { return 'x\uDC00' } }, ['ok', H]]) { // eslint-disable-line no-new-wrappers
+        for (let v of [H, L, '\uD800', new String(H), { toString() { return 'x\uDC00' } }, ['ok', H]]) { // eslint-disable-line no-new-wrappers, brace-style
             assert.strict.throws(() => escVal(v), (err) => err.message === `invalid data: ${WHY_LONE}`, `escVal(${typeof v})`)
         }
         assert.strict.strictEqual(escVal('a\u{1F600}'), `'a\u{1F600}'`)
@@ -257,7 +257,7 @@ if (isWindows()) {
             it('複製拋錯(存取器拋錯)為rejected promise, 同步呼叫不拋; 訊息為固定詞彙invalid data: must be a readable value(A3, 第557項; 不轉出存取器拋出之文字)', async function() {
                 let { w } = freshWo(ctx, {})
                 let d = mk('k1')
-                Object.defineProperty(d, 'name', { get() { throw new Error('getter boom') }, enumerable: true })
+                Object.defineProperty(d, 'name', { get() { throw new Error('getter boom') }, enumerable: true }) // eslint-disable-line brace-style
                 for (let api of ['insert', 'insertBulk', 'save', 'del']) {
                     let p = w[api]([d])
                     assert.strict.ok(p instanceof Promise, api)
@@ -289,37 +289,57 @@ if (isWindows()) {
                 return { d, count: () => n }
             }
 
-            it('繼承存取器第一次讀到不合格值: 以檢核所讀為準而拒收(含路徑)', async function() {
-                for (let api of ['insert', 'insertBulk']) {
+            //自本版起寫入之欄位只取自有可列舉屬性(rulebook_io.md之R-ROWFORM-01, 同w-orm-reladb): 以下兩案原驗[繼承之存取器讀一次並固定],
+            //改驗其不被呼叫、不檢核、不寫入; 原案之意旨[檢查之值即使用之值]改以自有之存取器驗
+            it('繼承存取器(不論回傳何值): 不被呼叫, 該欄不寫入, 操作照常', async function() {
+                for (let api of ['insert', 'insertBulk', 'save']) {
                     let { w } = freshWo(ctx, {})
-                    let { d } = mkProtoDoc('g1', 'name', (n) => (n === 1 ? H : 'ok'))
-                    let rej = await w[api]([mk('g0'), d, mk('g2')]).catch((e) => e)
-                    assert.strict.strictEqual(msgOf(rej), `invalid data: ${WHY_LONE} at [data[1].name]`, api)
-                    assert.strict.deepStrictEqual(await ids(w), [], `${api}: 不得寫入任何一筆`)
+                    let { d, count } = mkProtoDoc('g1', 'name', () => H)
+                    let r = await w[api]([mk('g0'), d, mk('g2')]).catch((e) => e)
+                    assert.strict.ok(!(r instanceof Error), `${api}: ${msgOf(r)}`)
+                    assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]).sort(), [['g0', 'n'], ['g1', null], ['g2', 'n']], api)
+                    assert.strict.strictEqual(count(), 0, `${api}: 存取器不被呼叫`)
                 }
-                let { w } = freshWo(ctx, {})
-                let { d } = mkProtoDoc('g1', 'name', (n) => (n === 1 ? H : 'ok'))
-                let rs = await w.save([mk('g0'), d])
-                assert.strict.deepStrictEqual([rs[0].ok, rs[1].ok, rs[1].err], [1, 0, `invalid data: ${WHY_LONE} at [data[1].name]`])
             })
 
-            it('繼承存取器每次回傳不同值: 只在呼叫當下被呼叫一次, 檢核與寫入皆為該次所讀(第一次良構、其後不合格不影響)', async function() {
+            it('自有存取器每次回傳不同值: 只在呼叫當下被呼叫一次, 檢核與寫入皆為該次所讀(第一次不合格者拒收; 第一次良構、其後不合格者不影響)', async function() {
+                let mkOwn = (fn) => {
+                    let n = 0
+                    let d = {
+                        id: 'g1',
+                        get name() {
+                            n++
+                            return fn(n)
+                        },
+                    }
+                    return { d, count: () => n }
+                }
                 for (let api of ['insert', 'insertBulk', 'save']) {
                     for (let useStable of [true, false]) {
                         let { w } = freshWo(ctx, { useStable })
-                        let { d, count } = mkProtoDoc('g1', 'name', (n) => (n === 1 ? 'ok' : H))
+                        let { d, count } = mkOwn((n) => (n === 1 ? 'ok' : H))
                         let r = await w[api]([mk('g0'), d, mk('g2')]).catch((e) => e)
                         assert.strict.ok(!(r instanceof Error), `${api}: ${msgOf(r)}`)
                         assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]).sort(), [['g0', 'n'], ['g1', 'ok'], ['g2', 'n']], `${api} useStable:${useStable}`)
                         assert.strict.strictEqual(count(), 1, `${api}: 存取器只應被呼叫一次`)
                     }
                 }
+                let msg = `invalid data: ${WHY_LONE} at [data[1].name]`
+                for (let api of ['insert', 'insertBulk']) {
+                    let { w } = freshWo(ctx, {})
+                    let rej = await w[api]([mk('g0'), mkOwn((n) => (n === 1 ? H : 'ok')).d, mk('g2')]).catch((e) => e)
+                    assert.strict.strictEqual(msgOf(rej), msg, api)
+                    assert.strict.deepStrictEqual(await ids(w), [], `${api}: 不得寫入任何一筆`)
+                }
+                let { w } = freshWo(ctx, {})
+                let rs = await w.save([mk('g0'), mkOwn((n) => (n === 1 ? H : 'ok')).d])
+                assert.strict.deepStrictEqual([rs[0].ok, rs[1].ok, rs[1].err], [1, 0, msg])
             })
 
             it('最後防線(escVal): 自訂toString之輸出含孤立代理(chkOrmData看不到)時整批reject、DB不變、不寫入被改寫為U+FFFD之值', async function() {
                 for (let api of ['insert', 'insertBulk', 'save']) {
                     let { w, ev } = freshWo(ctx, {})
-                    let d = mk('g1', { name: { toString() { return H } } })
+                    let d = mk('g1', { name: { toString() { return H } } }) // eslint-disable-line brace-style
                     let rej = await w[api]([mk('g0'), d, mk('g2')]).catch((e) => e)
                     assert.strict.strictEqual(msgOf(rej), `invalid data: ${WHY_LONE}`, `${api}: 最後防線之訊息(無路徑)`)
                     assert.strict.deepStrictEqual(await ids(w), [], `${api}: 不得寫入任何一筆`)
@@ -327,9 +347,9 @@ if (isWindows()) {
                 }
             })
 
-            //註(第569項, R-PKOWN-01): 繼承(原型鏈上)之主鍵視為未帶, 原本[以第一次所讀之繼承主鍵寫入或刪除]之案改釘: 繼承之主鍵存取器仍只讀一次(取值先於判定),
+            //註(R-PKOWN-01): 繼承(原型鏈上)之主鍵視為未帶, 原本[以第一次所讀之繼承主鍵寫入或刪除]之案改釘: 繼承之主鍵存取器不被讀取,
             //其值不被採用(補新主鍵; del該筆ok為0不刪同值列); 原案之意旨[讀一次並固定, 寫入之主鍵即檢核之主鍵]改以自有之主鍵存取器(cloneDeep讀一次為資料屬性)驗
-            it('主鍵為繼承存取器(視為未帶): 讀一次而不採用其值, 補新主鍵, del不刪同值列; 主鍵為自有存取器則讀一次並固定, 寫入之主鍵即檢核之主鍵', async function() {
+            it('主鍵為繼承存取器(視為未帶): 不被讀取, 補新主鍵, del不刪同值列; 主鍵為自有存取器則讀一次並固定, 寫入之主鍵即檢核之主鍵', async function() {
                 for (let api of ['insert', 'insertBulk', 'save']) {
                     let { w } = freshWo(ctx, {})
                     let { d, count } = mkProtoDoc(undefined, 'id', (n) => (n === 1 ? 'pk-first' : H))
@@ -339,7 +359,7 @@ if (isWindows()) {
                     let got = await ids(w)
                     assert.strict.strictEqual(got.length, 1, api)
                     assert.strict.strictEqual(got[0].length, 36, `${api}: 補新主鍵, 不採用繼承存取器之值`)
-                    assert.strict.strictEqual(count(), 1, `${api}: 主鍵存取器只應被呼叫一次`)
+                    assert.strict.strictEqual(count(), 0, `${api}: 繼承之主鍵存取器不被呼叫`)
 
                     let { w: w2 } = freshWo(ctx, {})
                     let n = 0
@@ -361,7 +381,7 @@ if (isWindows()) {
                 let { d, count } = mkProtoDoc(undefined, 'id', (n) => (n === 1 ? 'pk-first' : H))
                 let rd = await w.del([d])
                 assert.strict.deepStrictEqual(rd, [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid data[0].id' }], 'del: 繼承之主鍵視為未給, 不刪同值列')
-                assert.strict.strictEqual(count(), 1)
+                assert.strict.strictEqual(count(), 0)
                 assert.strict.deepStrictEqual(await ids(w), ['keep', 'pk-first'])
                 let m = 0
                 let own = Object.defineProperty({}, 'id', {
@@ -460,11 +480,14 @@ if (isWindows()) {
                 for (let useStable of [true, false]) {
                     for (let api of ['insert', 'insertBulk', 'save']) {
                         let { w } = freshWo(ctx, { useStable })
-                        let proto = { name: 'at-call' }
+                        //原型之欄位不寫入(R-ROWFORM-01), 故呼叫前後之值皆不出現; 自有欄位為呼叫當時之值
+                        let proto = { value: 1 }
                         let d = Object.create(proto)
                         d.id = 'p1'
+                        d.name = 'at-call'
                         let p = w[api]([d])
-                        proto.name = 'after-call'
+                        proto.name = 'proto-after-call'
+                        d.name = 'after-call'
                         await p
                         assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]), [['p1', 'at-call']], `${api} useStable:${useStable}`)
                     }
@@ -520,7 +543,8 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await ids(w), ['keep', 'x'])
             })
 
-            it('相容: 類別實例之getter(不可列舉)與繼承之可列舉屬性照舊被寫入, 且存取器只被呼叫一次', async function() {
+            //原為照舊寫入; 改為只取自有可列舉屬性(R-ROWFORM-01)
+            it('類別實例之getter(不可列舉)與繼承之可列舉屬性: 不寫入, 存取器不被呼叫; 欄位全在原型上而批次只有該列者不得靜默當成無資料', async function() {
                 let n = 0
                 class P {
                     constructor() {
@@ -534,8 +558,31 @@ if (isWindows()) {
                 }
                 let { w } = freshWo(ctx, {})
                 await w.insert([new P(), Object.assign(Object.create({ name: 'inherited' }), { id: 'c2' })])
-                assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]).sort(), [['c1', 'from-getter'], ['c2', 'inherited']])
-                assert.strict.strictEqual(n, 1)
+                assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]).sort(), [['c1', null], ['c2', null]])
+                assert.strict.strictEqual(n, 0)
+
+                //無任何自有屬性之唯一一列(同w-orm-reladb): 視為未帶主鍵之一筆, autoGenPk為false者拒絕, 為true者補新主鍵寫入, del該筆ok為0
+                let { w: w2 } = freshWo(ctx, { autoGenPk: false })
+                for (let api of ['insert', 'insertBulk', 'save']) {
+                    let rej = await w2[api]([Object.create({ id: 'c3', name: 'x' })]).catch((e) => e)
+                    assert.strict.strictEqual(msgOf(rej), 'invalid data[0].id, autoGenPk is false', api)
+                }
+                assert.strict.deepStrictEqual(await w2.del([Object.create({ id: 'c3' })]), [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid data[0].id' }])
+                let { w: w3 } = freshWo(ctx, {})
+                assert.strict.deepStrictEqual(await w3.insert([Object.create({ id: 'c3', name: 'x' })]), { n: 1, nInserted: 1, ok: 1 })
+                let rows = await w3.select()
+                assert.strict.deepStrictEqual(rows.map((v) => [v.id.length, v.name]), [[36, null]])
+
+                //自有屬性名為length者(其值為0)不得被誤認為無屬性而失去主鍵
+                class L0 {
+                    constructor() {
+                        this.length = 0
+                        this.id = 'c4'
+                    }
+                }
+                let { w: w4 } = freshWo(ctx, {})
+                await w4.insert([new L0()])
+                assert.strict.deepStrictEqual(await ids(w4), ['c4'])
             })
 
             it('建構設定於建構時讀一次: 存取器每次回傳不同值、建構後改動原opt皆不影響本實例; 預設值不寫回呼叫端之opt', async function() {
@@ -630,8 +677,8 @@ if (isWindows()) {
                 }
             })
 
-            //註(第569項, R-PKOWN-01): 主鍵為原型鏈上之類別getter, 不論第一次讀到undefined或良構之鍵皆視為未帶(後者原為以該鍵更新), 存取器仍只讀一次
-            it('陣列之子類別作為列: 主鍵(類別getter)視為未帶而不採用, 存取器只讀一次', async function() {
+            //註(R-PKOWN-01): 主鍵為原型鏈上之類別getter, 不論其值皆視為未帶, 存取器不被讀取
+            it('陣列之子類別作為列: 主鍵(類別getter)視為未帶而不採用, 存取器不被讀取', async function() {
                 for (let first of [undefined, 'first']) {
                     let { w } = freshWo(ctx, { autoGenPk: false })
                     await w.insertBulk([mk('first'), mk('keep')])
@@ -656,7 +703,7 @@ if (isWindows()) {
                     let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
                     assert.strict.strictEqual(rows.keep, 'n', 'keep不得被更新')
                     assert.strict.strictEqual(rows.first, 'n', 'first不得被更新(繼承之主鍵視為未帶)')
-                    assert.strict.strictEqual(n, 1, '存取器只讀一次')
+                    assert.strict.strictEqual(n, 0, '存取器不被讀取')
                 }
             })
 
@@ -680,17 +727,19 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await w.del(rows), [{ n: 1, nDeleted: 1, ok: 1 }, { n: 1, nDeleted: 1, ok: 1 }])
             })
 
-            it('繼承而來之欄位值(原型上之陣列、getter回傳之陣列)亦與呼叫端分離: 呼叫後改動不影響寫入', async function() {
+            //原驗繼承而來之欄位值; 繼承者不再寫入(R-ROWFORM-01), 改驗自有欄位與自有存取器所得之值
+            it('類別列之自有欄位值(陣列、自有存取器回傳之陣列)與呼叫端分離: 呼叫後改動不影響寫入', async function() {
                 for (let useStable of [true, false]) {
-                    for (let src of ['proto-data', 'getter']) {
+                    for (let src of ['data', 'getter']) {
                         let { w } = freshWo(ctx, { useStable })
                         let shared = ['at-call']
-                        let proto = {}
-                        if (src === 'proto-data') {
-                            proto.name = shared
+                        let d = Object.create({ x: 1 }) //非純物件之列, 經攤平
+                        d.id = 'one'
+                        if (src === 'data') {
+                            d.name = shared
                         }
                         else {
-                            Object.defineProperty(proto, 'name', {
+                            Object.defineProperty(d, 'name', {
                                 get() {
                                     return shared
                                 },
@@ -698,8 +747,6 @@ if (isWindows()) {
                                 configurable: true,
                             })
                         }
-                        let d = Object.create(proto)
-                        d.id = 'one'
                         let p = w.insert([d])
                         shared[0] = 'after-call'
                         await p
@@ -728,34 +775,25 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await ids(w), [])
             })
 
-            it('與model無關之getter不被讀為欄位: 拋錯者不使insert、save、del失敗(僅在欄位真被讀取時才拋出)', async function() {
+            it('類別之getter不被讀取: 拋錯者(不論是否為model之欄)不使insert、save、del失敗', async function() {
                 class R {
                     constructor(id) {
                         this.id = id
-                        this.name = 'ok'
                     }
 
                     get unused() {
                         throw new Error('unused getter was evaluated')
                     }
+
+                    get name() {
+                        throw new Error('name getter was evaluated')
+                    }
                 }
                 let { w } = freshWo(ctx, {})
                 await w.insert([new R('u1')])
+                assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]), [['u1', null]])
                 assert.strict.deepStrictEqual(await w.save([new R('u1')]), [{ n: 1, nInserted: 0, nModified: 0, ok: 1 }])
                 assert.strict.deepStrictEqual(await w.del([new R('u1')]), [{ n: 1, nDeleted: 1, ok: 1 }])
-                assert.strict.deepStrictEqual(await ids(w), [])
-                //欄位本身之getter拋錯: 與修改前相同, 該次操作reject(寫入時讀取)
-                class B {
-                    constructor() {
-                        this.id = 'b1'
-                    }
-
-                    get name() {
-                        throw new Error('name getter boom')
-                    }
-                }
-                let rej = await w.insert([new B()]).catch((e) => e)
-                assert.strict.strictEqual(msgOf(rej), 'name getter boom')
                 assert.strict.deepStrictEqual(await ids(w), [])
             })
 
@@ -834,15 +872,11 @@ if (isWindows()) {
                 }
                 for (let mkv of [() => new Error('ok'), () => function f() {}, () => Promise.resolve(1)]) {
                     let { w } = freshWo(ctx, {})
-                    //getter回傳(繼承路徑, 非自有資料屬性)
+                    //getter回傳(自有存取器)
                     class G {
                         constructor(id, v) {
                             this.id = id
-                            this.v = v
-                        }
-
-                        get name() {
-                            return this.v
+                            Object.defineProperty(this, 'name', { get: () => v, enumerable: true, configurable: true })
                         }
                     }
                     await w.insert([mk('plain', { name: mkv() }), new R('klass', mkv()), new G('getter', mkv())])
@@ -888,7 +922,8 @@ if (isWindows()) {
                 assert.strict.strictEqual(reads.filter((v) => v === 'cl').length, 1, 'cl只被讀一次')
             })
 
-            it('不良構之鍵名不因其getter拋錯而被隱藏: 仍以<invalid key>拒收', async function() {
+            //原驗繼承之不良構鍵名亦拒收; 繼承之屬性不再讀取與寫入(R-ROWFORM-01), 故只檢自有之鍵名
+            it('不良構之鍵名: 自有者以<invalid key>拒收; 繼承者不檢核、不讀取、不寫入', async function() {
                 let proto = {}
                 Object.defineProperty(proto, `bad${H}`, {
                     get() {
@@ -897,33 +932,52 @@ if (isWindows()) {
                     enumerable: true,
                     configurable: true,
                 })
-                let d = Object.assign(Object.create(proto), { id: 'one', name: 'ok' })
                 for (let api of ['insert', 'insertBulk']) {
                     let { w } = freshWo(ctx, {})
-                    let rej = await w[api]([d]).catch((e) => e)
+                    let own = Object.assign(Object.create({ x: 1 }), { id: 'one', name: 'ok', [`bad${H}`]: 1 })
+                    let rej = await w[api]([own]).catch((e) => e)
                     assert.strict.strictEqual(msgOf(rej), `invalid data: ${WHY_LONE} at [data[0].<invalid key>]`, api)
                     assert.strict.deepStrictEqual(await ids(w), [], api)
+                    await w[api]([Object.assign(Object.create(proto), { id: 'one', name: 'ok' })])
+                    assert.strict.deepStrictEqual(await ids(w), ['one'], api)
                 }
             })
 
-            it('同批另一列之主鍵不被寫入語句產生過程中之自訂toString改動(定為唯讀, 整批性錯誤, 不寫入任何一筆)', async function() {
-                let { w } = freshWo(ctx, {})
-                await w.insertBulk([mk('wanted', { name: 'before' }), mk('keep', { name: 'keep-before' }), mk('other', { name: 'o' })])
-                let target = { id: 'wanted', name: 'target-after' }
-                let first = {
+            //genTrigger, 產生寫入語句時其name之toString把target之主鍵改為keep之列
+            let genTrigger = () => {
+                return {
                     id: 'other',
                     name: {
-                        target,
+                        target: null,
                         toString() {
                             this.target.id = 'keep'
                             return 'trigger'
                         },
                     },
                 }
-                let rej = await w.save([first, target]).catch((e) => e)
+            }
+
+            it('寫入語句產生過程中之自訂toString改動該列自身之主鍵: 主鍵已定為唯讀, 整批性錯誤, 不寫入任何一筆', async function() {
+                let { w } = freshWo(ctx, {})
+                await w.insertBulk([mk('wanted', { name: 'before' }), mk('keep', { name: 'keep-before' }), mk('other', { name: 'o' })])
+                let first = genTrigger()
+                first.name.target = first
+                let rej = await w.save([first, { id: 'wanted', name: 'target-after' }]).catch((e) => e)
                 assert.strict.ok(rej instanceof Error, 'toString改動主鍵須使整批失敗(fail-closed)而非更新到他列')
                 let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
                 assert.strict.deepStrictEqual(rows, { wanted: 'before', keep: 'keep-before', other: 'o' }, '不得寫入任何一筆')
+            })
+
+            it('寫入語句產生過程中之自訂toString改動同批另一列之主鍵: 各列各自複製故不及於該列, 各筆寫入自己之列', async function() {
+                let { w } = freshWo(ctx, {})
+                await w.insertBulk([mk('wanted', { name: 'before' }), mk('keep', { name: 'keep-before' }), mk('other', { name: 'o' })])
+                let target = { id: 'wanted', name: 'target-after' }
+                let first = genTrigger()
+                first.name.target = target
+                assert.strict.deepStrictEqual((await w.save([first, target])).map((r) => [r.nModified, r.ok]), [[1, 1], [1, 1]])
+                let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
+                assert.strict.deepStrictEqual(rows, { wanted: 'target-after', keep: 'keep-before', other: 'trigger' })
+                assert.strict.strictEqual(target.id, 'wanted', '不寫入呼叫端之物件')
             })
 
             it('識別字之最後防線(escId): 孤立代理拋錯且不回顯值', function() {
@@ -1018,7 +1072,7 @@ describe('WOrmMdb wellformed 單一出處與接線站點掃描(R-WF-00)', functi
         let p = readSrc('pk.mjs')
         let g = readSrc('getCmd.mjs')
         //WOrmMdb.mjs: 建構設定迴圈1處chkOrmStr、chkWf內1處chkOrmData
-        assert.strict.strictEqual(count(w, /\bchkOrmStr\(/g), 2, 'WOrmMdb.mjs之chkOrmStr呼叫(建構檢核迴圈與flatRow之鍵名檢核)')
+        assert.strict.strictEqual(count(w, /\bchkOrmStr\(/g), 3, 'WOrmMdb.mjs之chkOrmStr呼叫(建構檢核迴圈、解碼後之帳號與密碼)')
         assert.strict.strictEqual(count(w, /\bchkOrmData\(/g), 2, 'WOrmMdb.mjs之chkOrmData呼叫(chkWf內對攤平列與附帶之容器原物件各一)')
         assert.strict.strictEqual(count(p, /\bchkOrmStr\(/g), 2, 'pk.mjs之chkOrmStr呼叫(chkPkWf與normPk)')
         assert.strict.strictEqual(count(g, /\bchkOrmStr\(/g), 2, 'getCmd.mjs之chkOrmStr呼叫(escVal與escId最後防線)')
@@ -1043,7 +1097,7 @@ describe('WOrmMdb wellformed 單一出處與接線站點掃描(R-WF-00)', functi
         assert.strict.strictEqual(count(w, /\bsnap\(/g), 8, 'useStable四個 + 非useStable四個(snap本身以let snap = (fn) =>定義)')
     })
 
-    it('錯誤訊息不以主鍵值組成: 不得再有[${showPk(…)}]或[${…pk}]形式之回顯', function() {
+    it('錯誤訊息不以主鍵值組成: 不得再有[${showPk(…)}]或[${…pk}]形式之回顯', function() { // eslint-disable-line no-template-curly-in-string
         let w = readSrc('WOrmMdb.mjs')
         assert.strict.strictEqual(count(w, /\[\$\{showPk/g), 0)
         assert.strict.strictEqual(count(w, /\$\{opt\.pk\}\[\$\{/g), 0, '訊息不得以opt.pk[值]回顯')

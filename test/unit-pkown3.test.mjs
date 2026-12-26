@@ -46,9 +46,9 @@ if (isWindows()) {
         })
 
 
-        describe('P2 判定不得多讀有效輸入: 先以既有路徑取值, 值為未帶即短路, 只有[給了]才查描述子', function() {
+        describe('P2 自有之存取器恰讀一次, 繼承之存取器不讀取(R-WF-04)', function() {
 
-            //getter各讀一次(同修改前: 自有存取器於複製時讀一次, 繼承之存取器於攤平時讀一次, 其後皆為資料屬性)
+            //自有存取器於複製時讀一次而成為資料屬性; 繼承者(原型上之getter)不是呼叫端自有之屬性, 不讀取, 故其值與拋錯皆不影響結果
             //mkGetRow, 類別實例之列: 原型上之類別getter id, 每讀一次c.n加1, 回傳fn()之值(fn可拋錯)
             let mkGetRow = (c, fn) => {
                 class R {
@@ -84,7 +84,8 @@ if (isWindows()) {
             for (let autoGenPk of [true, false]) {
                 for (let [cn, mk] of Object.entries(mkCnt)) {
                     for (let [en, call] of Object.entries(calls)) {
-                        it(`autoGenPk:${autoGenPk} × ${cn} × ${en}: getter恰讀一次`, async function() {
+                        let nRead = cn === '自有存取器(有效)' ? 1 : 0
+                        it(`autoGenPk:${autoGenPk} × ${cn} × ${en}: getter讀${nRead}次`, async function() {
                             await ctx.seed('users', [{ id: 'z0', name: 'z' }])
                             let ctxw = autoGenPk ? on : off
                             ctxw.evs.error.length = 0
@@ -99,16 +100,9 @@ if (isWindows()) {
                             }
                             let db = await ctx.dump('users')
 
-                            //P2 讀取次數: 與修改前相同(有效輸入不因判定而多讀, 值為未帶者短路不查描述子)
-                            assert.strict.strictEqual(c.n, 1, `${cn} ${en}`)
+                            //P2 讀取次數
+                            assert.strict.strictEqual(c.n, nRead, `${cn} ${en}`)
 
-                            if (cn === '繼承類別getter(拋錯)') {
-                                //取值拋錯照既有路徑: 原樣經診斷出口reject(error事件恰一次), 不因主鍵改判為未帶而成功, 資料庫不變
-                                assert.strict.strictEqual(rej, 'boom', `${cn} ${en}`)
-                                assert.strict.strictEqual(ctxw.evs.error.length, 1)
-                                assert.strict.deepStrictEqual(db, ['z0=z'])
-                                return
-                            }
                             if (cn === '自有存取器(有效)') {
                                 //自有可列舉(複製時已讀為資料屬性): 以其值為主鍵
                                 if (en === 'del') {
@@ -121,7 +115,7 @@ if (isWindows()) {
                                 }
                                 return
                             }
-                            //繼承之getter(有效值、undefined、空字串)皆為未帶(P1): del該筆ok為0; 寫入依autoGenPk補新主鍵或整批reject
+                            //繼承之getter(有效值、拋錯、undefined、空字串)皆為未帶(P1): del該筆ok為0; 寫入依autoGenPk補新主鍵或整批reject
                             if (en === 'del') {
                                 assert.strict.deepStrictEqual(res, [{ n: 0, ok: 0, nDeleted: 0, err: MSG_DEL }])
                                 assert.strict.deepStrictEqual(db, ['z0=z'])
@@ -205,6 +199,77 @@ if (isWindows()) {
         })
 
 
+        it('Object.prototype之id為拋錯之存取器: 沒有自有主鍵之列不讀取之, 視為未帶並補新主鍵', async function() {
+            await ctx.seed('users', seedsStr.has)
+            let w = ctx.mkW('users', { autoGenPk: true, useStable: false }).w
+            let si = await w.init()
+            let n = 0
+            let get = () => {
+                n++
+                throw new Error('secret')
+            }
+            Object.defineProperty(Object.prototype, 'id', { get, set() {}, enumerable: false, configurable: true }) // eslint-disable-line no-extend-native
+            let pm = null
+            try {
+                pm = w.insertBulk([{ name: 'n' }, Object.assign(new (class Q {})(), { name: 'q' })], { instance: si })
+            }
+            finally {
+                delete Object.prototype.id
+            }
+            assert.strict.deepStrictEqual(await pm, { n: 2, nInserted: 2, ok: 1 })
+            assert.strict.strictEqual(n, 0)
+            assert.strict.deepStrictEqual(await ctx.dump('users'), ['123=seed123', '<uuid>=n', '<uuid>=q', 'a9=seed', 'z0=z'])
+        })
+
+
+        describe('遮蔽於呼叫當下即定案: 其後共用原型之改動不影響該次呼叫', function() {
+
+            //呼叫當下讀不到繼承之主鍵, 呼叫返回後(排隊與初始化期間)原型才被改動; 主鍵欄為uid, 不影響Node內部所用之id
+            let mkRows = {
+                '純物件': () => ({ name: 'n' }),
+                '純物件而主鍵為undefined之自有屬性': () => ({ uid: undefined, name: 'n' }),
+                '類別實例': () => Object.assign(new (class Q {})(), { name: 'n' }),
+            }
+            let calls = {
+                'insert': [(w, r, o) => w.insert([r], o), 'reject'],
+                'insertBulk': [(w, r, o) => w.insertBulk([r], o), 'reject'],
+                'save': [(w, r, o) => w.save([r], o), 'reject'],
+                'del': [(w, r, o) => w.del([r], o), 'fail'],
+                'del(單一物件)': [(w, r, o) => w.del(r, o), 'fail'],
+            }
+            for (let useStable of [true, false]) {
+                for (let [nm, mk] of Object.entries(mkRows)) {
+                    for (let [cn, [call, want]] of Object.entries(calls)) {
+                        it(`${cn}, ${nm}(useStable: ${useStable}): 呼叫返回後Object.prototype才被定義主鍵者, 仍視為未帶, 同值列不變`, async function() {
+                            let run = (sql) => ctx.run([{ type: 'execute', sql }])
+                            await run('DELETE FROM [ukey]')
+                            await run('INSERT INTO [ukey] ([uid],[name]) VALUES (\'victim\', \'old\')')
+                            let { w } = ctx.mkW('ukey', { pk: 'uid', autoGenPk: false, useStable })
+                            let si = await w.init()
+                            let pm = call(w, mk(), { instance: si })
+                            Object.defineProperty(Object.prototype, 'uid', { value: 'victim', writable: true, configurable: true }) // eslint-disable-line no-extend-native
+                            let r = null
+                            try {
+                                r = await pm.then((res) => ({ res }), (err) => ({ err }))
+                            }
+                            finally {
+                                delete Object.prototype.uid
+                            }
+                            if (want === 'reject') {
+                                assert.strict.strictEqual(r.err && r.err.message, 'invalid data[0].uid, autoGenPk is false')
+                            }
+                            else {
+                                assert.strict.deepStrictEqual(r.res, [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid data[0].uid' }])
+                            }
+                            assert.strict.deepStrictEqual((await ctx.query('SELECT * FROM [ukey]')).map((v) => `${v.uid}=${v.name}`), ['victim=old'])
+                        })
+                    }
+                }
+            }
+
+        })
+
+
         describe('LPKOWN5 複本與呼叫端原物件不一致之極端形狀(釘住現況, 見R-PKOWN-03)', function() {
 
             //自有性依cloneDeep之複本判定(與參考實作w-orm-lowdb之isOwnPk同): cloneDeep以賦值複製自有屬性, 原型上之setter或唯讀屬性會影響複本
@@ -276,16 +341,16 @@ if (isWindows()) {
         })
 
 
-        describe('P5 非主鍵欄之繼承可列舉欄位與類別getter: 既有處置不變(照常寫入)', function() {
+        describe('P5 非主鍵欄之繼承可列舉欄位與類別getter: 不取不寫入(R-WF-04)', function() {
 
-            it('自有主鍵 + 繼承之name: 寫入繼承值', async function() {
+            it('自有主鍵 + 繼承之name: 該欄未給', async function() {
                 await ctx.seed('users', seedsStr.none)
                 await on.w.insert([Object.assign(Object.create({ name: 'inh' }), { id: 'k1' })])
                 await on.w.save([Object.assign(Object.create({ name: 'inh2' }), { id: 'k2' })])
-                assert.strict.deepStrictEqual(await ctx.dump('users'), ['k1=inh', 'k2=inh2', 'z0=z'])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['k1=null', 'k2=null', 'z0=z'])
             })
 
-            it('自有主鍵 + 類別getter之name: 寫入getter值', async function() {
+            it('自有主鍵 + 類別getter之name: 該欄未給', async function() {
                 await ctx.seed('users', seedsStr.none)
                 class N {
                     get name() {
@@ -293,22 +358,40 @@ if (isWindows()) {
                     }
                 }
                 await on.w.insert([Object.assign(new N(), { id: 'k1' })])
-                assert.strict.deepStrictEqual(await ctx.dump('users'), ['k1=g', 'z0=z'])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['k1=null', 'z0=z'])
             })
 
-            it('繼承之主鍵與繼承之name並存: 主鍵視為未帶(補新主鍵), name仍寫入繼承值', async function() {
+            it('既有列以save更新而name為繼承: name不在更新之列, 保留原值', async function() {
+                await ctx.seed('users', seedsStr.has)
+                await on.w.save([Object.assign(Object.create({ name: 'inh' }), { id: 'a9' })])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['123=seed123', 'a9=seed', 'z0=z'])
+            })
+
+            it('自有屬性名為length而值為0之類別列: 不得誤認為無任何自有屬性而失去自有主鍵', async function() {
+                await ctx.seed('users', seedsStr.none)
+                class L0 {
+                    constructor() {
+                        this.length = 0
+                        this.id = 'k1'
+                    }
+                }
+                await on.w.insert([new L0()])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['k1=null', 'z0=z'])
+            })
+
+            it('繼承之主鍵與繼承之name並存(無任何自有屬性): 視為未帶主鍵之一筆, 補新主鍵寫入而不是靜默略過', async function() {
                 await ctx.seed('users', seedsStr.none)
                 let row = Object.create({ id: 'a9', name: 'inh' })
                 await on.w.insert([row])
-                assert.strict.deepStrictEqual(await ctx.dump('users'), ['<uuid>=inh', 'z0=z'])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['<uuid>=null', 'z0=z'])
             })
 
         })
 
 
-        describe('opt.pk非id: 只對opt.pk之欄判定, 同名inherited之id欄(非主鍵)照舊', function() {
+        describe('opt.pk非id: 主鍵只對opt.pk之欄判定, id欄為非主鍵欄', function() {
 
-            //ukey表(worm_pk_def.mdb): 主鍵欄為uid(字串), 另有非主鍵之id欄與name欄; 只用名為uid之欄判定, id欄之繼承照舊
+            //ukey表(worm_pk_def.mdb): 主鍵欄為uid(字串), 另有非主鍵之id欄與name欄; 只用名為uid之欄判定
             let uk = null
 
             before(function() {
@@ -338,10 +421,11 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await dumpUk(), ['u7=old/old-name'])
             })
 
-            it('自有之主鍵uid + 繼承之id(非主鍵欄): 照常寫入繼承之id值(只對opt.pk之欄判定, 非寫死id)', async function() {
+            it('自有之主鍵uid + 繼承之id(非主鍵欄): 照常寫入(只對opt.pk之欄判定, 非寫死id), id欄未給', async function() {
                 await seedUk([])
                 await uk.w.insert([Object.assign(Object.create({ id: 'inh' }), { uid: 'u8', name: 'n' })])
-                assert.strict.deepStrictEqual(await dumpUk(), ['u8=inh/n'])
+                await uk.w.insert([{ uid: 'u9', id: 'own', name: 'n' }])
+                assert.strict.deepStrictEqual(await dumpUk(), ['u8=null/n', 'u9=own/n'])
             })
 
         })

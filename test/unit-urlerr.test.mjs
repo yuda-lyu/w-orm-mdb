@@ -67,13 +67,17 @@ const CASES = [
 
     //S4 invalid username in opt.url: useEncryption且帳號為空(密碼含@時其後半不得回顯)
     ['S4', `mdb://:${PW}`, true, 'invalid username in opt.url, opt.url[mdb://***]'],
-    ['S4', `mdb://:${PW}@db.local:1`, true, 'invalid username in opt.url, opt.url[mdb://***]'],
-    ['S4', 'mdb://:Zpw7@Ztail9', true, 'invalid username in opt.url, opt.url[mdb://***]'],
+
+    //S3 useEncryption且://之後另有未編碼之@或://: 先於空帳號與空密碼之判定
+    ['S3', `mdb://:${PW}@db.local:1`, true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://:Zpw7@Ztail9', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', `mdb://${USER}:Zp@ss7`, true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', `mdb://${USER}:${PW}://Ztail9`, true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', `mdb://${USER}:@db.local:1`, true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://Zuser9:@Ztail9', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
 
     //S5 invalid password in opt.url: useEncryption且密碼為空
     ['S5', `mdb://${USER}:`, true, 'invalid password in opt.url, opt.url[mdb://***]'],
-    ['S5', `mdb://${USER}:@db.local:1`, true, 'invalid password in opt.url, opt.url[mdb://***]'],
-    ['S5', 'mdb://Zuser9:@Ztail9', true, 'invalid password in opt.url, opt.url[mdb://***]'],
 ]
 
 
@@ -159,7 +163,7 @@ describe('WOrmMdb 建構函式opt.url錯誤訊息(R-DIAG-06)', function() {
             assert.ok(r2.stderr.indexOf(t) < 0, `未捕獲之輸出含帳密原文[${t}]`)
         }
         let r3 = await run('mdb://:Zpw7@Ztail9', true)
-        assert.ok(r3.stderr.indexOf('invalid username in opt.url, opt.url[mdb://***]') >= 0, r3.stderr.slice(0, 600))
+        assert.ok(r3.stderr.indexOf('invalid username or password in opt.url, opt.url[mdb://***]') >= 0, r3.stderr.slice(0, 600))
         for (let t of TOKENS) {
             assert.ok(r3.stderr.indexOf(t) < 0, `未捕獲之輸出含帳密原文[${t}]`)
         }

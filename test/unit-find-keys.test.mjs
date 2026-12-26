@@ -288,10 +288,13 @@ const CASES_STALE = [
 ]
 
 
-//opt.pk非model之屬性(大小寫不符)時, 主鍵名之鍵不得繞過嚴格鍵(reladb契約第三條)
+//opt.pk非model之屬性時, 主鍵名之鍵不得繞過嚴格鍵(reladb契約第三條)
+//  與model之欄名只差大小寫者(OK3、OK4)不及條件之解析, 於匯入model後即拒絕(R-PKNAME-01)
 const CASES_OPTPK = [
-    { key: 'new:OK1', find: () => ({ ID: 'a' }), exp: 'REJECT', wopt: { pk: 'ID' }, rej: /unknown column name \[ID\]/ },
-    { key: 'new:OK2', find: () => ({ ID: { $ne: 'a' } }), exp: 'REJECT', wopt: { pk: 'ID' }, rej: /unknown column name \[ID\]/ },
+    { key: 'new:OK1', find: () => ({ kid: 'a' }), exp: 'REJECT', wopt: { pk: 'kid' }, rej: /unknown column name \[kid\]/ },
+    { key: 'new:OK2', find: () => ({ kid: { $ne: 'a' } }), exp: 'REJECT', wopt: { pk: 'kid' }, rej: /unknown column name \[kid\]/ },
+    { key: 'new:OK3', find: () => ({ ID: 'a' }), exp: 'REJECT', wopt: { pk: 'ID' }, rej: /a column name differs from pk column \[ID\] only in letter case/ },
+    { key: 'new:OK4', find: () => ({ ID: { $ne: 'a' } }), exp: 'REJECT', wopt: { pk: 'ID' }, rej: /a column name differs from pk column \[ID\] only in letter case/ },
 ]
 
 

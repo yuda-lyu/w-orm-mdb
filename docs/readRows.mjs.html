@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>readRows.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmMdb.html">WOrmMdb</a><ul class='methods'><li data-type='method'><a href="WOrmMdb.html#.createStorage">createStorage</a></li><li data-type='method'><a href="WOrmMdb.html#.del">del</a></li><li data-type='method'><a href="WOrmMdb.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmMdb.html#.genModelsByTabs">genModelsByTabs</a></li><li data-type='method'><a href="WOrmMdb.html#.initAdodb">initAdodb</a></li><li data-type='method'><a href="WOrmMdb.html#.insert">insert</a></li><li data-type='method'><a href="WOrmMdb.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmMdb.html#.save">save</a></li><li data-type='method'><a href="WOrmMdb.html#.select">select</a></li><li data-type='method'><a href="WOrmMdb.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#castPkFind">castPkFind</a></li><li><a href="global.html#chkFindColKind">chkFindColKind</a></li><li><a href="global.html#chkPkWf">chkPkWf</a></li><li><a href="global.html#ensureBins">ensureBins</a></li><li><a href="global.html#escId">escId</a></li><li><a href="global.html#escVal">escVal</a></li><li><a href="global.html#fillPkSlots">fillPkSlots</a></li><li><a href="global.html#genInnerKeys">genInnerKeys</a></li><li><a href="global.html#genLockWait">genLockWait</a></li><li><a href="global.html#getDeleteAll">getDeleteAll</a></li><li><a href="global.html#getDeleteByPk">getDeleteByPk</a></li><li><a href="global.html#getEquals">getEquals</a></li><li><a href="global.html#getImportErr">getImportErr</a></li><li><a href="global.html#getInsert">getInsert</a></li><li><a href="global.html#getPkType">getPkType</a></li><li><a href="global.html#getSelectAll">getSelectAll</a></li><li><a href="global.html#getSelectByPk">getSelectByPk</a></li><li><a href="global.html#getSelectByPks">getSelectByPks</a></li><li><a href="global.html#getSets">getSets</a></li><li><a href="global.html#getUpdate">getUpdate</a></li><li><a href="global.html#inJetDate">inJetDate</a></li><li><a href="global.html#inJetYear">inJetYear</a></li><li><a href="global.html#initSequelize">initSequelize</a></li><li><a href="global.html#isBatchFailed">isBatchFailed</a></li><li><a href="global.html#isPkCol">isPkCol</a></li><li><a href="global.html#jetOpen">jetOpen</a></li><li><a href="global.html#kFast">kFast</a></li><li><a href="global.html#kLoose">kLoose</a></li><li><a href="global.html#normDates">normDates</a></li><li><a href="global.html#normPk">normPk</a></li><li><a href="global.html#parseObj">parseObj</a></li><li><a href="global.html#parseRows">parseRows</a></li><li><a href="global.html#queryMemory">queryMemory</a></li><li><a href="global.html#readRows">readRows</a></li><li><a href="global.html#runLocked">runLocked</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">readRows.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import fs from 'fs'
+import isobj from 'wsemi/src/isobj.mjs'
+import u8arr2str from 'wsemi/src/u8arr2str.mjs'
+
+
+//讀取connMDB.exe之查詢輸出檔(jsonl, 每列一個JSON物件, 以\n結尾, UTF-8)
+//
+//以位元組0x0A分行而不用Node之readline: readline另以\r、U+2028、U+2029分行, 而JSON字串內可有未跳脫之U+2028與U+2029, 會把一列切成兩段;
+//UTF-8之多位元組字元不含0x0A位元組, 故於位元組層切行恆切在字元邊界, 整行湊齊後才解碼, 字元跨塊時不毀損;
+//逐塊讀取而不把整檔讀成一個字串: 查詢結果可大於單一字串之長度上限
+
+
+/**
+ * 由執行檔所寫之位元組解析出一個JSON物件，結果檔與查詢輸出檔之每一行共用
+ *
+ * 註: 以嚴格UTF-8解碼，含非合法位元組者視為內容毀損而拋錯，不換成U+FFFD；非JSON物件者(null、數值、字串、布林、陣列)亦拋錯
+ *
+ * @param {Uint8Array} buf 輸入位元組
+ * @returns {Object} 回傳物件
+ */
+function parseObj(buf) {
+    let r = u8arr2str(buf, { returnWithStateAndMsg: true })
+    if (r.state !== 'success') {
+        throw new Error('invalid utf-8')
+    }
+    let o = JSON.parse(r.msg)
+    if (!isobj(o)) {
+        throw new Error('not a json object')
+    }
+    return o
+}
+
+
+/**
+ * 由位元組區塊序列解析出全部列
+ *
+ * 註: 最後一行可無換行; 除此之外之空行、不完整或非JSON物件之行一律拋錯, 不略過(R-ROWS-01)
+ *
+ * @param {AsyncIterable|Iterable} chunks 輸入Buffer區塊之序列，如fs.createReadStream之回傳
+ * @returns {Promise} 回傳Promise，resolve回傳列陣列，任一行非合法JSON物件或讀取失敗時reject
+ */
+async function parseRows(chunks) {
+    let rows = []
+
+    //parts, 尚未遇到換行之區塊片段, 遇換行才合併, 令跨多塊之長行不重複複製
+    let parts = []
+
+    //addLine
+    let addLine = (buf) => {
+        if (parts.length > 0) {
+            parts.push(buf)
+            buf = Buffer.concat(parts)
+            parts = []
+        }
+        rows.push(parseObj(buf))
+    }
+
+    for await (let chunk of chunks) {
+        let start = 0
+        let end = chunk.indexOf(0x0A)
+        while (end >= 0) {
+            addLine(chunk.subarray(start, end))
+            start = end + 1
+            end = chunk.indexOf(0x0A, start)
+        }
+        if (start &lt; chunk.length) {
+            parts.push(chunk.subarray(start))
+        }
+    }
+
+    //最後一行無換行
+    if (parts.length > 0) {
+        addLine(Buffer.alloc(0))
+    }
+
+    return rows
+}
+
+
+/**
+ * 讀取查詢輸出檔之全部列，並與執行檔回報之列數核對
+ *
+ * @param {String} fp 輸入查詢輸出檔路徑字串
+ * @param {Integer} count 輸入執行檔回報之列數整數
+ * @returns {Promise} 回傳Promise，resolve回傳列陣列，檔案不存在、讀不到、任一行非合法JSON物件或列數不符時reject
+ */
+async function readRows(fp, count) {
+    let rows = await parseRows(fs.createReadStream(fp))
+    if (rows.length !== count) {
+        throw new Error('number of rows does not match')
+    }
+    return rows
+}
+
+
+export default readRows
+export { parseRows, parseObj }
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 26 2026 09:06:18 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

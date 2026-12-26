@@ -12,12 +12,12 @@ import { isWindows, setupStorage, cleanStorage, mkOpt } from './unit-setup.mjs'
 //  U3 可讀而型別不符者照既有處理: data為5或null時resolve n為0(save與del為[]); 建構之opt成員為5、String包裝物件、空字串等取預設值(K3); selectByPk(5)回null
 //  U4 存取器拋錯(A2; 容器可讀而其成員為拋錯之getter或僅對字串鍵拋錯之get陷阱, chkReadable不呼叫存取器)轉固定詞彙invalid option.<成員名>: …、invalid opt.<成員名>: …,
 //     不轉出存取器拋出之文字; option成員之getter拋錯與option不可讀同走入口階段(error事件恰一次後reject, data為null); 建構同步throw;
-//     例外(主控裁, dspec C15): 建構opt.logDetail與opt.funLog之存取器或get陷阱拋錯者視為未給(用預設), 建構成功(由wsemi之getDiag處置, 案例見unit-diaglog-wo), 其餘11個選項名稱仍建構同步throw;
+//     例外(主控裁, dspec C15): 建構opt.logDetail與opt.funLog之存取器或get陷阱拋錯者視為未給(用預設), 建構成功(由wsemi之getDiag處置, 案例見unit-diaglog-wo), 其餘12個選項名稱仍建構同步throw;
 //     自訂鍵之成員拋錯者名稱以opt計(不回顯鍵名)
 //  U5 複製階段(cloneDeep與攤平, A3)之不可讀值——頂層或巢狀(列之id與欄位值、陣列之元素、列之getter、u8a欄)、不論原因(原型為null之Date、過深之巢狀)——
 //     一律轉固定詞彙invalid data: must be a readable value, 與頂層不可讀同通道(error事件恰一次、data為null後reject, 資料庫不變), 不補值; 複製處之catch不分辨頂層與巢狀;
-//     複製之後才讀取之原型上之存取器所拋者屬外來錯誤之診斷出口, 不擴大(維持原樣, 見rulebook_readable.md已知限制)
-//  U8 P4: 複製成功而判斷函數(iseobj、isearr)判為無效者(原型鏈為ownKeys或getPrototypeOf陷阱拋錯之Proxy: cloneDeep不讀原型鏈而成功, iseobj之for...in才拋錯; 複本之length讀取拋錯之陣列), 於判無效之分支內以chkReadable(d, { elements: 'first' }, 標籤為[object Object]者另加ownKeys)分辨:
+//     原型上之存取器(類別實例之getter)不被讀取(只取自有可列舉屬性, R-ROWFORM-01), 故其拋錯不影響本次操作
+//  U8 P4: 複製成功而判斷函數(iseobj、isearr)判為無效者(原型鏈為ownKeys或getPrototypeOf陷阱拋錯之Proxy: cloneDeep不讀原型鏈而成功, iseobj之for...in才拋錯), 於判無效之分支內以chkReadable(標籤為[object Object]者加ownKeys)分辨:
 //     不可讀者同U5(固定詞彙invalid data、error事件恰一次且data為null、資料庫不變), 可讀而型別不符者(空物件、空陣列、Map、Date、型別陣列等)照既有回空結果; 有效輸入不探(不多讀)
 //  U6 find(select、delAll)之不可讀由wsemi之cvOrmFind處置(invalid find: …, error事件恰一次), 核實不改
 //  U7 A5: selectByPk之不可讀pk reject固定詞彙invalid pk(error事件恰一次、data為null); 可讀而非有效者回null; pk與option皆不可讀時先報pk(讀取次序)
@@ -73,8 +73,8 @@ function getter(name, msg) {
     return o
 }
 
-//names13, 本套件於建構時讀取之選項名稱(全集)
-const names13 = ['url', 'db', 'cl', 'fdModels', 'modelType', 'logging', 'logDetail', 'funLog', 'pk', 'autoGenPk', 'useStable', 'storage', 'useEncryption']
+//namesOpt, 本套件於建構時讀取之選項名稱(全集)
+const namesOpt = ['url', 'db', 'cl', 'fdModels', 'modelType', 'logging', 'logDetail', 'funLog', 'pk', 'autoGenPk', 'useStable', 'storage', 'useEncryption', 'queryTimeoutMs']
 
 //unreadables, 不可讀之容器(每次產生新物件)
 const unreadables = [
@@ -269,8 +269,8 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(es, [['insert', null, MSG_DATA], ['save', null, MSG_DATA]])
             })
 
-            //不擴大(align-rules A3 之範圍): 複製之後才讀取之原型上之存取器所拋者屬外來錯誤之診斷出口, 維持原樣(不轉固定詞彙; 逐筆之data為攤平後之複本, 非null)
-            it('複製之後才讀取之原型上之存取器(類別實例之model欄getter拋錯): 屬外來錯誤之診斷出口, 不擴大, 維持原訊息與既有通道', async function() {
+            //原為讀取而以其原文字reject; 寫入之欄位改為只取自有可列舉屬性(R-ROWFORM-01, 同w-orm-reladb)後不再讀取
+            it('原型上之存取器(類別實例之model欄getter拋錯): 不被讀取, 該欄不寫入, 操作照常', async function() {
                 class ProtoGetter {
                     constructor() {
                         this.id = 'zq'
@@ -281,13 +281,10 @@ if (isWindows()) {
                     }
                 }
                 await reset()
-                let rej = await w.insert(new ProtoGetter()).then(() => null, (err) => err)
-                assert.strict.ok(rej !== null, '須reject')
-                assert.strict.strictEqual(rej.message, 'PROTOBOOM')
-                assert.strict.notStrictEqual(rej.message, MSG_DATA)
-                assert.strict.strictEqual(evs.error.length, 1)
-                assert.strict.notStrictEqual(evs.error[0].data, null)
-                assert.strict.deepStrictEqual(await ids(), ['a'])
+                assert.strict.deepStrictEqual(await w.insert(new ProtoGetter()), { n: 1, nInserted: 1, ok: 1 })
+                assert.strict.strictEqual(evs.error.length, 0)
+                assert.strict.strictEqual((await w.selectByPk('zq')).name, null)
+                assert.strict.deepStrictEqual((await ids()).sort(), ['a', 'zq'])
             })
 
         })
@@ -309,8 +306,7 @@ if (isWindows()) {
                 },
             })
 
-            //lenThrowArray, 陣列子類別: 以長度引數建構(cloneDeep建立複本時)回傳length讀取拋錯之Proxy, 原值(無引數建構)為一般陣列;
-            //cloneDeep成功而複本之length讀取拋錯, isearr回false(判斷函數不拋錯), 探針之elements: 'first'(同isearr之讀取)判為不可讀
+            //lenThrowArray, 陣列子類別: 以長度引數建構時回傳length讀取拋錯之Proxy, 原值(無引數建構)為一般陣列
             class LenThrowArray extends Array {
                 constructor(...a) {
                     super(...a)
@@ -334,7 +330,6 @@ if (isWindows()) {
 
             //cloneDeep不讀原型鏈而成功(複本同原型), iseobj之for...in讀原型鏈而拋錯回false, 修前被當成[無資料]而靜默回空結果
             let unreadableProto = [
-                { nm: '複本之length讀取拋錯之陣列(陣列子類別, 探針之elements first)', mk: lenThrowArray },
                 { nm: '原型為ownKeys拋錯之Proxy且有自有屬性', mk: () => withProto(ownKeysThrow(), { id: 'p1', name: 'x' }) },
                 { nm: '原型為ownKeys拋錯之Proxy且無自有屬性', mk: () => Object.create(ownKeysThrow()) },
                 { nm: '原型為getPrototypeOf拋錯之Proxy且有自有屬性', mk: () => withProto(getProtoOfThrow(), { id: 'p2', name: 'x' }) },
@@ -359,6 +354,22 @@ if (isWindows()) {
                     })
                 }
             }
+
+            it('陣列子類別而以長度建構者之length讀取拋錯: 原值可讀, 複本不經該建構函數而為普通陣列, 照常處理', async function() {
+                let one = { n: 1, nInserted: 1, ok: 1 }
+                let wants = {
+                    insert: [one, ['a', 'p6']],
+                    insertBulk: [one, ['a', 'p6']],
+                    save: [[{ n: 1, nInserted: 1, nModified: 0, ok: 1 }], ['a', 'p6']],
+                    del: [[{ n: 0, nDeleted: 0, ok: 1 }], ['a']],
+                }
+                for (let [api, [res, want]] of Object.entries(wants)) {
+                    await reset()
+                    assert.strict.deepStrictEqual(await w[api](lenThrowArray()), res, api)
+                    assert.strict.strictEqual(evs.error.length, 0)
+                    assert.strict.deepStrictEqual((await ids()).sort(), want)
+                }
+            })
 
             it('useStable為false之實例同樣(經snap, 不經佇列)', async function() {
                 let w2 = wo(mkOpt(ss.fpStorage, { useStable: false }))
@@ -673,7 +684,7 @@ if (isWindows()) {
 
             //A2: opt可讀(chkReadable不呼叫存取器)而其成員為拋錯之存取器或僅對字串鍵拋錯之get陷阱: 轉固定詞彙invalid opt.<成員名>, 不轉出存取器拋出之文字, 建構同步throw
             //例外: logDetail與funLog(由wsemi之getDiag處置, 診斷出口永不失敗, dspec C15)之存取器拋錯者視為未給, 建構成功(本套件於建構時讀取並複製全部選項[第66項], 此二鍵之讀取包try; 診斷輸出之觀察見unit-diaglog-wo)
-            for (let k of names13) {
+            for (let k of namesOpt) {
                 if (k === 'logDetail' || k === 'funLog') {
                     it(`opt.${k}為拋錯之存取器: 建構成功(視為未給, 不throw、不轉出原文字; A2之例外, C15)`, function() {
                         assert.strict.doesNotThrow(() => wo(getter(k, 'SECRET-CTORGETBOOM')))
@@ -686,7 +697,7 @@ if (isWindows()) {
             }
 
             it('logDetail或funLog之存取器與其他選項之存取器同時拋錯: 報其他選項(此二鍵之視為未給不遮掉其他選項之A2)', function() {
-                for (let k of names13.filter((v) => v !== 'logDetail' && v !== 'funLog')) {
+                for (let k of namesOpt.filter((v) => v !== 'logDetail' && v !== 'funLog')) {
                     let o = {}
                     Object.defineProperty(o, 'logDetail', { get: () => boom('SECRET-L'), enumerable: true, configurable: true })
                     Object.defineProperty(o, 'funLog', { get: () => boom('SECRET-F'), enumerable: true, configurable: true })
@@ -732,7 +743,7 @@ if (isWindows()) {
                 }
             }
 
-            for (let k of ['autoGenPk', 'useStable', 'useEncryption']) {
+            for (let k of ['autoGenPk', 'useStable', 'useEncryption', 'queryTimeoutMs']) {
                 for (let c of unreadables.filter((v) => v.nm !== 'ownKeys拋錯之Proxy')) {
                     it(`opt.${k}為${c.nm}: 同步throw invalid opt.${k}`, function() {
                         assert.strict.throws(() => wo(mkO({ [k]: c.mk() })), (err) => err.message === `invalid opt.${k}: must be a readable value`)
@@ -741,14 +752,14 @@ if (isWindows()) {
             }
 
             it('opt成員可讀而型別不符(5、String包裝物件、空字串、ownKeys拋錯之Proxy)依K3取預設值, 不throw', function() {
-                for (let k of ['url', 'db', 'cl', 'fdModels', 'modelType', 'pk', 'storage', 'autoGenPk', 'useStable', 'useEncryption']) {
+                for (let k of ['url', 'db', 'cl', 'fdModels', 'modelType', 'pk', 'storage', 'autoGenPk', 'useStable', 'useEncryption', 'queryTimeoutMs']) {
                     for (let mkv of [() => 5, () => new String('x'), () => '', ownKeysThrow]) { // eslint-disable-line no-new-wrappers
                         assert.strict.doesNotThrow(() => wo({ [k]: mkv() }), `opt.${k}`)
                     }
                 }
             })
 
-            it('有效opt只讀所需之13個成員名稱(探針不在有效路徑上多讀: 不讀Symbol.toStringTag等)', function() {
+            it('有效opt只讀所需之14個成員名稱(探針不在有效路徑上多讀: 不讀Symbol.toStringTag等)', function() {
                 let keys = []
                 let o = new Proxy(mkO({}), {
                     get(t, k, r) {
@@ -759,7 +770,7 @@ if (isWindows()) {
                 wo(o)
                 assert.strict.deepStrictEqual(keys.filter((k) => typeof k !== 'string'), [], '不讀Symbol鍵(標籤)')
                 assert.strict.strictEqual(new Set(keys).size, keys.length, '每個成員名稱只讀一次')
-                assert.strict.deepStrictEqual(keys.sort(), ['autoGenPk', 'cl', 'db', 'fdModels', 'funLog', 'logDetail', 'logging', 'modelType', 'pk', 'storage', 'url', 'useEncryption', 'useStable'])
+                assert.strict.deepStrictEqual(keys.sort(), ['autoGenPk', 'cl', 'db', 'fdModels', 'funLog', 'logDetail', 'logging', 'modelType', 'pk', 'queryTimeoutMs', 'storage', 'url', 'useEncryption', 'useStable'])
             })
 
             it('有效opt之成員只讀一次(探針不在有效路徑上多讀)', function() {

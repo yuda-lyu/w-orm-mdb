@@ -77,7 +77,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         assert.deepStrictEqual(hits, [])
     })
 
-    it('診斷站點全集: src內diag(…)恰3處, label為字串字面值(sql、change handler threw、error handler threw), safe之鍵為宣告之識別字, 無第4引數(皆寫console.log)', function() {
+    it('診斷站點全集: src內diag(…)恰5處, label為字串字面值, safe之鍵為宣告之識別字, 無第4引數(皆寫console.log); 中介檔刪除失敗者無細節函數(其錯誤文字為中介檔路徑)', function() {
         let sites = []
         for (let { fn, lines } of all()) {
             lines.forEach((ln) => {
@@ -86,23 +86,26 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
                 }
             })
         }
-        let re = /^diag\('([^']*)', \{ ([^}]*) \}, \(\) => (\w+)\)$/
+        let re = /^diag\('([^']*)', \{ ([^}]*) \}(, \(\) => \w+)?\)$/
         let got = sites.map(({ fn, ln }) => {
             let m = ln.match(re)
-            assert.ok(m !== null, `${fn}: 站點形式不合(label須為字面值, safe為物件字面值, 第3引數為()=>變數, 無第4引數): ${ln}`)
-            return [fn, m[1], m[2]]
+            assert.ok(m !== null, `${fn}: 站點形式不合(label須為字面值, safe為物件字面值, 第3引數為()=>變數或無, 無第4引數): ${ln}`)
+            return [fn, m[1], m[2], m[3] !== undefined]
         })
         assert.deepStrictEqual(got, [
-            ['WOrmMdb.mjs', 'sql', 'stmt: getSqlStmt(sql)'],
-            ['WOrmMdb.mjs', 'change handler threw', 'mode, ...diag.brief(err)'],
-            ['WOrmMdb.mjs', 'error handler threw', 'mode, ...diag.brief(errEmit)'],
+            ['WOrmMdb.mjs', 'sql', 'stmt: getSqlStmt(sql)', true],
+            ['WOrmMdb.mjs', 'delete temporary files failed', '...diag.brief(err)', false],
+            ['WOrmMdb.mjs', 'change handler threw', 'mode, ...diag.brief(err)', true],
+            ['WOrmMdb.mjs', 'error handler threw', 'mode, ...diag.brief(errEmit)', true],
+            ['WOrmMdb.mjs', 'sequelize close failed', 'mode, ...diag.brief(err)', true],
         ])
     })
 
     it('safe之鍵白名單: SAFE_KEYS為stmt、mode、name、type(name、type為w-orm-reladb之genModelsByTabs之diag參數契約所需), getDiag之cfg宣告之', function() {
         let c = code('WOrmMdb.mjs').join('\n')
         assert.ok(/^const SAFE_KEYS = \['stmt', 'mode', 'name', 'type'\]$/m.test(c), 'SAFE_KEYS')
-        assert.ok(/let diag = getDiag\(opt, \{\s*secrets: getDiagSecrets\(\{ urls: \[opt\.url\], username, password, paths: \[storageRaw, path\.normalize\(storageRaw\), opt\.storage\] \}\),\s*patterns: \['mdbUrl'\],\s*safeKeys: SAFE_KEYS,\s*\}\)/.test(c), 'getDiag之cfg宣告(secrets、patterns、safeKeys)')
+        //帳號與密碼各登記網址內所寫者與百分比解碼後者兩種形式(R-URLCRED-01)
+        assert.ok(/let diag = getDiag\(opt, \{\s*secrets: getDiagSecrets\(\{ urls: \[opt\.url\], username: \[credRaw\.username, username\], password: \[credRaw\.password, password\], paths: \[storageRaw, path\.normalize\(storageRaw\), opt\.storage\] \}\),\s*patterns: \['mdbUrl'\],\s*safeKeys: SAFE_KEYS,\s*\}\)/.test(c), 'getDiag之cfg宣告(secrets、patterns、safeKeys)')
         assert.ok(/maskDiagUrl\(opt\.url, \{ schemes: SCHEMES \}\)/.test(c) && /^const SCHEMES = \['mdb'\]$/m.test(c), 'throwUrlErr經maskDiagUrl(schemes mdb)')
     })
 
@@ -122,11 +125,14 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         assert.deepStrictEqual([...new Set(ems)].sort(), ['e', 'err', 'res', 'v.err'])
     })
 
-    it('逐筆結果之err: 皆為固定詞彙(字面值、chkWf之訊息m)或建立時即遮之Jet錯誤文字(getJetErrMsg、diag.mask), 無未遮之getErrMsg', function() {
+    it('逐筆結果之err: 皆為固定詞彙(字面值、chkWf之訊息m)或建立時即遮之Jet錯誤文字(getJetErrMsg、getErrMsg, 後者自行遮罩), 不自行宣告為固定詞彙', function() {
         let errs = code('WOrmMdb.mjs').filter((ln) => /^\s*err: /.test(ln)).map((ln) => ln.trim())
-        let bad = errs.filter((ln) => !(/^err: (`[^`]*`|'[^']*'),$/.test(ln) || ln === 'err: m,' || /^err: getJetErrMsg\(rr, '[a-z ]+'\),$/.test(ln) || ln === 'err: diag.mask(getErrMsg(rr.error)),'))
+        let bad = errs.filter((ln) => !(/^err: (`[^`]*`|'[^']*'),$/.test(ln) || ln === 'err: m,' || /^err: getJetErrMsg\(rr, '[a-z ]+'\),$/.test(ln) || ln === 'err: getErrMsg(rr.error),'))
         assert.deepStrictEqual(bad, [])
-        assert.strictEqual(errs.filter((ln) => /getJetErrMsg|diag\.mask/.test(ln)).length, 3, 'save之預讀、寫入, del之刪除')
+        assert.strictEqual(errs.filter((ln) => /getJetErrMsg|getErrMsg/.test(ln)).length, 3, 'save之預讀、寫入, del之刪除')
+        //免遮之own引數只用於emitError(字串者為已處置之文字)
+        let owns = code('WOrmMdb.mjs').filter((ln) => /getErrMsg\([^,()]+, /.test(ln) && !/function getErrMsg|getJetErrMsg/.test(ln)).map((ln) => ln.trim())
+        assert.deepStrictEqual(owns, ['ee.emit(\'error\', mode, data, getErrMsg(err, isstr(err) || isOwnErr(err)))'])
     })
 
     it('固定詞彙之登記: src之new Error(…)只用於Jet引擎之錯誤文字(外來值, 未登記而經diag.err)與建構期之拋錯; 其餘本套件之訊息皆經ownErr', function() {
@@ -136,8 +142,8 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
                 let ms = ln.match(/new (Type)?Error\(([^)]*)/g) || []
                 for (let m of ms) {
                     let arg = m.replace(/^new (Type)?Error\(/, '')
-                    if (/^[\w.]+\.error$/.test(arg)) {
-                        continue //Jet之錯誤文字(外來值)
+                    if (/^[\w.]+\.error$/.test(arg) || arg === 'errOther') {
+                        continue //Jet之錯誤文字(外來值); errOther為insert於再試後拋出之首筆失敗文字
                     }
                     hits.push(`${fn}: ${m}`)
                 }
@@ -152,6 +158,10 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
             'WOrmMdb.mjs: new Error(`invalid opt.${k}: ${why}`',
             'WOrmMdb.mjs: new Error(`invalid opt.${k}: must be a readable value`',
             'WOrmMdb.mjs: new TypeError(\'invalid opt: not an object\'',
+            //readRows.mjs之三者只供模組間判定, 由jet.mjs改為固定詞彙ERR_BAD_RES、ERR_BAD_ROWS後reject, 不轉出
+            'readRows.mjs: new Error(\'invalid utf-8\'',
+            'readRows.mjs: new Error(\'not a json object\'',
+            'readRows.mjs: new Error(\'number of rows does not match\'',
         ].sort())
         /* eslint-enable no-template-curly-in-string */
     })
@@ -160,7 +170,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         let c = code('WOrmMdb.mjs').map((ln) => ln.trim())
         assert.strictEqual(c.filter((ln) => ln === 'return rejectIn(mode, ownUnreadable(\'data\'))').length, 2, 'snap之複製失敗與判無效分支內之可讀性探針(第557項P4): 皆固定詞彙invalid data: must be a readable value')
         assert.ok(!c.includes('return Promise.reject(diag.err(err))'), 'snap之複製失敗不再轉出外來文字')
-        assert.ok(c.includes('err = e === getImportErr(opt) ? e : diag.err(getErrMsg(e))'), 'initAdodb之initSequelize失敗')
+        assert.ok(c.includes('err = isstr(e) ? e : getErrMsg(e)'), 'initAdodb之initSequelize失敗: 字串為匯入失敗之訊息(載入失敗之原因已由getErrMsg遮罩), 其餘經getErrMsg遮罩')
         assert.ok(c.includes('throw diag.err(e)'), 'initAdodb之close')
         assert.ok(c.includes('throw markOwnErr(err)'), 'normFind')
     })
@@ -318,12 +328,16 @@ describe('固定詞彙之登記(ownErr, 各模組之拋錯點; R-DIAG: 登記者
         assert.ok(e2 !== null && e2.message === 'invalid find: column type TIME is not supported at [find.t]' && isOwnErr(e2), String(e2))
     })
 
-    it('固定詞彙之字串訊息: 匯入失敗(getImportErr)、ERR_NOT_ARR、ERR_NO_RES為固定形式', async function() {
-        let { getImportErr, ERR_NOT_ARR } = await importSrc('queryMemory.mjs')
-        let { ERR_NO_RES } = await importSrc('jet.mjs')
-        assert.strictEqual(getImportErr({ cl: 'tb', modelType: 'js' }), 'can not import model: tb, need to use genModelsByDB, genModelsByTabs or create tb.js')
+    it('固定詞彙之字串訊息: ERR_NOT_ARR、ERRS_JET為固定形式(匯入失敗之訊息見unit-importmodels-name)', async function() {
+        let { ERR_NOT_ARR } = await importSrc('queryMemory.mjs')
+        let { ERRS_JET } = await importSrc('jet.mjs')
         assert.strictEqual(ERR_NOT_ARR, 'data is not an array')
-        assert.strictEqual(ERR_NO_RES, 'connMDB.exe did not produce result file')
+        assert.deepStrictEqual([...ERRS_JET].sort(), [
+            'can not read query results of connMDB.exe',
+            'can not read result file of connMDB.exe',
+            'connMDB.exe did not produce result file',
+            'operating system is not windows',
+        ].sort())
     })
 
 })

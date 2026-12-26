@@ -1,13 +1,17 @@
+import path from 'path'
 import Sequelize from 'sequelize'
 import each from 'lodash-es/each.js'
 import get from 'lodash-es/get.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import arrHas from 'wsemi/src/arrHas.mjs'
 import pm2resolve from 'wsemi/src/pm2resolve.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
 import cvFind, { getColKind, toFloating } from 'w-orm-reladb/src/cvFind.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
 import importModels from 'w-orm-reladb/src/importModels.mjs'
-import { TPS_STR, genInnerKeys } from './pk.mjs'
+import isModelFileName from 'w-orm-reladb/src/isModelFileName.mjs'
+import { TPS_STR, isPkCol, genInnerKeys } from './pk.mjs'
 
 
 //本模組以固定詞彙reject之字串訊息(R-DIAG: WOrmMdb之outErr據以原樣交出, 不經diag.err; 固定字串經遮罩挖空可反推短密碼)
@@ -15,13 +19,46 @@ const ERR_NOT_ARR = 'data is not an array'
 
 
 /**
- * 匯入model失敗之訊息(固定詞彙與呼叫端之表名), initSequelize以之reject; WOrmMdb之initAdodb據以辨識本套件之訊息(原樣交出), 其餘外來錯誤經diag.err
+ * 匯入model失敗之訊息, initSequelize以之(字串)reject, WOrmMdb之initAdodb原樣交出
+ *
+ * 註: model檔不存在(含資料表名稱不可作為檔名)者, 訊息為固定詞彙與呼叫端之表名, 指引呼叫端產生該檔;
+ * model檔存在而載入失敗(語法錯誤、定義函數拋錯、讀不到等)者說明為載入失敗並附原因, 不叫呼叫端去產生已存在之檔(R-MODELNAME-03)
  *
  * @param {Object} opt 輸入設定物件
+ * @param {*} err 輸入匯入失敗之錯誤值
+ * @param {Function} getErrMsg 輸入取錯誤訊息字串之函數，須負責遮罩
  * @returns {String} 回傳訊息字串
  */
-function getImportErr(opt) {
-    return `can not import model: ${opt.cl}, need to use genModelsByDB, genModelsByTabs or create ${opt.cl}.${opt.modelType}`
+function getImportErr(opt, err, getErrMsg) {
+    let file = `${opt.cl}.${opt.modelType}`
+
+    //kind, 路徑同importModels所讀者
+    let kind = isModelFileName(opt.cl) ? fsGetEntryKind(path.join(path.resolve(opt.fdModels), file)).success : 'none'
+    if (kind === 'none') {
+        return `can not import model: ${opt.cl}, need to use genModelsByDB, genModelsByTabs or create ${file}`
+    }
+
+    return `can not import model: ${opt.cl}, failed to load ${file}: ${getErrMsg(err)}`
+}
+
+
+/**
+ * 關閉記憶體sqlite之sequelize，失敗時只經onCloseFailed通知，不改變已定案之結果或原錯誤(R-LIFE-05)
+ *
+ * @ignore
+ * @param {Object} sequelize 輸入sequelize實例
+ * @param {Function|null} onCloseFailed 輸入關閉失敗時之通知函數，null為不通知
+ * @returns {Promise} 回傳Promise，恆resolve
+ */
+async function closeQuiet(sequelize, onCloseFailed) {
+    try {
+        await sequelize.close()
+    }
+    catch (err) {
+        if (onCloseFailed !== null) {
+            onCloseFailed(err)
+        }
+    }
 }
 
 
@@ -36,9 +73,13 @@ function getImportErr(opt) {
  *
  * @param {Object} opt 輸入設定物件
  * @param {Function} [logSql=null] 輸入sequelize之logging函數(sql全文), 未給則不輸出
- * @returns {Promise} 回傳Promise，resolve回傳{sequelize,mds}
+ * @param {Object} [cfg={}] 輸入處置函數物件
+ * @param {Function} [cfg.getErrMsg=getErrorMessage] 輸入取錯誤訊息字串之函數，供組成model檔載入失敗之原因，WOrmMdb給予者負責遮罩，預設wsemi之getErrorMessage
+ * @param {Function} [cfg.onCloseFailed=null] 輸入匯入失敗後關閉sequelize亦失敗時之通知函數，傳入關閉之錯誤，不取代匯入失敗之訊息，預設null
+ * @returns {Promise} 回傳Promise，resolve回傳{sequelize,mds}，匯入model失敗或model有欄名與opt.pk只差大小寫者時reject訊息字串
  */
-async function initSequelize(opt, logSql = null) {
+async function initSequelize(opt, logSql = null, cfg = {}) {
+    let { getErrMsg = getErrorMessage, onCloseFailed = null } = cfg
 
     //sequelize, 需使用物件式設定, 若用連線字串[sqlite::memory:]因非合法URL, 會被node的url.parse觸發DEP0170棄用警告
     let setOpt = {
@@ -59,8 +100,18 @@ async function initSequelize(opt, logSql = null) {
 
     //check, 匯入失敗時此處建立之sequelize不會回傳給呼叫端, 須在此關閉(R-LIFE)
     if (r.state === 'error') {
-        await sequelize.close()
-        return Promise.reject(getImportErr(opt))
+        await closeQuiet(sequelize, onCloseFailed)
+        return Promise.reject(getImportErr(opt, r.msg, getErrMsg))
+    }
+
+    //check, 欄名與主鍵欄名只差大小寫者為model設定有誤: Jet之欄名不分大小寫, 該欄即主鍵欄, 視為另一欄寫入會改寫主鍵(R-PKNAME-01)
+    let md = Object.prototype.hasOwnProperty.call(r.msg, opt.cl) ? r.msg[opt.cl] : null
+    let isBad = Object.keys(get(md, ['rawAttributes'], {})).some((k) => {
+        return k !== opt.pk && isPkCol(k, opt.pk)
+    })
+    if (isBad) {
+        await closeQuiet(sequelize, onCloseFailed)
+        return Promise.reject(`invalid model [${opt.cl}]: a column name differs from pk column [${opt.pk}] only in letter case`)
     }
 
     return {
@@ -201,9 +252,10 @@ function chkFindColKind(attrs, find, path = 'find') {
  * @param {Object} find 輸入查詢條件物件，主鍵條件須已經castPkFind改寫，其餘為呼叫端之原始條件
  * @param {Object} [keys] 輸入原列序號欄之名稱{wi}，未給則自行產生(此時條件不得引用序號欄)
  * @param {Function} [logSql=null] 輸入sequelize之logging函數(sql全文含過濾表之欄位值與條件值, 見initSequelize之說明)，未給則不輸出
+ * @param {Function} [onCloseFailed=null] 輸入過濾後關閉sequelize失敗時之通知函數，傳入關閉之錯誤，不改變過濾之結果，預設null
  * @returns {Promise} 回傳Promise，resolve回傳過濾後之數據陣列(Jet原列)，條件不合法時reject
  */
-async function queryMemory(opt, attrs, data, find, keys, logSql = null) {
+async function queryMemory(opt, attrs, data, find, keys, logSql = null, onCloseFailed = null) {
 
     //keys
     if (!keys) {
@@ -303,7 +355,7 @@ async function queryMemory(opt, attrs, data, find, keys, logSql = null) {
     finally {
 
         //close, 條件拒收或查詢失敗時亦關閉
-        await sequelize.close()
+        await closeQuiet(sequelize, onCloseFailed)
 
     }
 
@@ -322,4 +374,4 @@ async function queryMemory(opt, attrs, data, find, keys, logSql = null) {
 }
 
 
-export { initSequelize, queryMemory, chkFindColKind, getImportErr, ERR_NOT_ARR }
+export { initSequelize, queryMemory, chkFindColKind, ERR_NOT_ARR }

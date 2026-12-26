@@ -1,11 +1,11 @@
 import each from 'lodash-es/each.js'
-import get from 'lodash-es/get.js'
 import isDate from 'lodash-es/isDate.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
 import { YEAR_MIN, YEAR_MAX, inJetDate } from './dateRange.mjs'
+import { isPkCol } from './pk.mjs'
 
 
 //以Date.prototype之方法取本地分量, 不讀物件自帶或子類別覆寫之方法, 令序列化之值即檢核之值(見dateRange.mjs)
@@ -19,7 +19,7 @@ const getSeconds = Date.prototype.getSeconds
 
 //產生送交Jet引擎執行之SQL文字
 //
-//本模組僅產生固定形狀之語句: 全表查詢、依主鍵查詢、依主鍵清單查詢(僅供insert撞鍵核對之快速路徑)、插入、依主鍵更新、依主鍵刪除、清空全表。
+//本模組僅產生固定形狀之語句: 全表查詢、依主鍵查詢、依主鍵清單查詢(僅供insert撞鍵核對之快速路徑)、常值相等之判定(僅供多筆insert核對同批內之主鍵變體)、插入、依主鍵更新、依主鍵刪除、清空全表。
 //主鍵之定位(查詢、更新、刪除)一律用=而不用IN下結論, 因Jet對長字串之IN與=不等價(已實測255個é之主鍵IN不中而=命中)。
 //複雜查詢條件($in、$nin、$regex等)一律不送Jet, 而由Jet取回全部數據後於記憶體sqlite內過濾(見queryMemory.mjs),
 //因Access之SQL方言不支援該些運算子。故此處不需要通用之WHERE產生器。
@@ -114,6 +114,7 @@ function escVal(v) {
  *
  * 註: 濾除非欄位之鍵，避免產出Jet不認得之欄位名
  * 註: 值為undefined者不納入語句，令該欄位保留資料庫端之現值
+ * 註: 只取自有屬性且欄名不作為路徑字串解析，欄名含.者亦依其完整名稱取值(R-PATH-01)
  *
  * @ignore
  * @param {Array} cols 輸入資料表欄位名陣列
@@ -123,7 +124,7 @@ function escVal(v) {
 function pickCols(cols, data) {
     let rs = []
     each(cols, (k) => {
-        let v = get(data, k)
+        let v = Object.prototype.hasOwnProperty.call(data, k) ? data[k] : undefined
         if (v === undefined) {
             return
         }
@@ -185,6 +186,23 @@ function getSelectByPks(tableName, pk, pkvs) {
 
 
 /**
+ * 產生由Jet判定一值與各值是否相等之查詢語句，不讀取任何資料表，回傳一列，第j欄(c0、c1…)為是否等於第j個值(1或0)
+ *
+ * 註: 兩常值之=與[主鍵欄 = 常值]為同一判定(已於1033、1028、1041三種排序規則逐字元實測，0處不同)
+ *
+ * @param {String} v 輸入字串
+ * @param {Array} vs 輸入待比較之字串陣列
+ * @returns {String} 回傳SQL字串
+ */
+function getEquals(v, vs) {
+    let cs = vs.map((_v, j) => {
+        return `IIF(${escVal(v)} = ${escVal(_v)}, 1, 0) AS ${escId(`c${j}`)}`
+    })
+    return `SELECT ${cs.join(', ')}`
+}
+
+
+/**
  * 產生插入語句
  *
  * 註: Access不支援一次插入多組VALUES，故一次僅處理一筆
@@ -217,9 +235,24 @@ function getInsert(tableName, cols, data) {
 
 
 /**
- * 產生依主鍵更新語句
+ * 取UPDATE之SET所寫入之各欄鍵值對，供產生更新語句與判定內容是否相同共用
  *
- * 註: 主鍵欄位不納入SET，避免更新時改動主鍵本身
+ * 註: 主鍵欄位(不分大小寫，見pk.mjs之isPkCol)不納入，避免更新時改動主鍵本身
+ *
+ * @param {Array} cols 輸入資料表欄位名陣列
+ * @param {Object} data 輸入數據物件
+ * @param {String} pk 輸入主鍵欄位名字串
+ * @returns {Array} 回傳[{k,v}]陣列
+ */
+function getSets(cols, data, pk) {
+    return pickCols(cols, data).filter((v) => {
+        return !isPkCol(v.k, pk)
+    })
+}
+
+
+/**
+ * 產生依主鍵更新語句
  *
  * @param {String} tableName 輸入資料表名稱字串
  * @param {Array} cols 輸入資料表欄位名陣列
@@ -230,11 +263,8 @@ function getInsert(tableName, cols, data) {
  */
 function getUpdate(tableName, cols, data, pk, pkv) {
 
-    //kvs, 排除主鍵欄位
-    let kvs = pickCols(cols, data)
-        .filter((v) => {
-            return v.k !== pk
-        })
+    //kvs
+    let kvs = getSets(cols, data, pk)
 
     //check
     if (kvs.length === 0) {
@@ -280,7 +310,9 @@ export {
     getSelectAll,
     getSelectByPk,
     getSelectByPks,
+    getEquals,
     getInsert,
+    getSets,
     getUpdate,
     getDeleteByPk,
     getDeleteAll

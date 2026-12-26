@@ -3,10 +3,17 @@
 // 環境變數FAKE_MDB_SCRIPT: 腳本檔路徑, 每行為一份完整之res.json文字; 第k次呼叫回傳第k行, 超過行數者重複最後一行
 // 副作用檔: <腳本檔>.n 記錄已呼叫次數(純數字), <腳本檔>.log 逐次附加該次收到之fpIn內容(單行), 供測試核對[每次嘗試送出之指令相同]與次數;
 //          <腳本檔>.t 逐次附加該次之起訖時間(UTC毫秒, 空白分隔), 供測試核對退避
+//          <腳本檔>.pid 本次之行程識別碼, 供測試核對逾時後該行程確已結束
+// 動作檔: <腳本檔>.act<k> 存在時, 第k次呼叫於寫結果檔之前逐行執行其動作(供重現查詢輸出檔與結果檔之各種異常, 以及逾時):
+//          out <i> <base64>   把內容寫入第i個(自0起)query指令之輸出檔
+//          res <base64>       以該內容取代本次之結果檔內容
+//          nores              不寫結果檔
+//          sleep <毫秒>       等待
 // 僅用C# 5以內語法, 以Windows內建csc.exe編譯(同connMDB.exe之建置方式)
 using System;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 class FakeConnMDB {
     static int Main(string[] args) {
@@ -31,6 +38,7 @@ class FakeConnMDB {
 
         string input = File.ReadAllText(args[0], Encoding.UTF8).Replace("\r", " ").Replace("\n", " ");
         File.AppendAllText(fpLog, input + "\n", new UTF8Encoding(false));
+        File.WriteAllText(fpScript + ".pid", System.Diagnostics.Process.GetCurrentProcess().Id.ToString(), new UTF8Encoding(false));
 
         string[] lines = File.ReadAllLines(fpScript, Encoding.UTF8);
         if (lines.Length == 0) {
@@ -40,7 +48,31 @@ class FakeConnMDB {
         if (k >= lines.Length) {
             k = lines.Length - 1;
         }
-        File.WriteAllText(args[1], lines[k], new UTF8Encoding(false));
+
+        byte[] res = new UTF8Encoding(false).GetBytes(lines[k]);
+        string fpAct = fpScript + ".act" + n.ToString();
+        if (File.Exists(fpAct)) {
+            MatchCollection outs = Regex.Matches(input, "\"fpOut\":\"((?:[^\"\\\\]|\\\\.)*)\"");
+            foreach (string line in File.ReadAllLines(fpAct, Encoding.UTF8)) {
+                string[] ps = line.Split(' ');
+                if (ps[0] == "out") {
+                    string fpOut = outs[int.Parse(ps[1])].Groups[1].Value.Replace("\\\\", "\\");
+                    File.WriteAllBytes(fpOut, Convert.FromBase64String(ps[2]));
+                }
+                else if (ps[0] == "res") {
+                    res = Convert.FromBase64String(ps[1]);
+                }
+                else if (ps[0] == "nores") {
+                    res = null;
+                }
+                else if (ps[0] == "sleep") {
+                    System.Threading.Thread.Sleep(int.Parse(ps[1]));
+                }
+            }
+        }
+        if (res != null) {
+            File.WriteAllBytes(args[1], res);
+        }
         //本次之起訖時間(毫秒), 供測試核對[相鄰兩次嘗試之間隔 ≥ 退避]: 下一次之起點 − 本次之終點 ≥ 兩次之間的延遲(計時器不會提早到期)
         File.AppendAllText(fpT, startMs.ToString() + " " + NowMs().ToString() + "\n", new UTF8Encoding(false));
         return 0;

@@ -9,10 +9,10 @@ import { cleanStorage } from './unit-setup.mjs'
 //spec: sgud/rule/rulebook_pk.md 之 R-PKOWN-01(主鍵只認自有可列舉之資料屬性)
 //  P1 列之主鍵欄(id或opt.pk)為繼承(原型鏈上, 不論值之型別)或自有不可列舉者視為未帶: autoGenPk為true補新主鍵(自有可列舉資料屬性), 為false照本庫既有之未帶處置(整批reject invalid data[k].id, autoGenPk is false);
 //     主鍵欄為字串類而繼承值為有限數字者同樣視為未帶(本庫有限數字為有效主鍵, 但須為呼叫端自有可列舉者)
-//  P2 判定不得多讀有效輸入: 先以既有路徑取值, 值為未帶即短路, 只有值為[給了]才查描述子(不呼叫getter)
+//  P2 自有之存取器恰讀一次(複製時), 繼承之存取器不讀取
 //  P3 del: 繼承之主鍵視為未給主鍵(該筆ok為0附既有之invalid data[k].id), 不得刪除庫內同值之列; save: 不得以繼承值覆寫或更新同值之列; insert系: 不得因繼承值而跳過、撞鍵或寫入缺主鍵之列
 //  P4 selectByPk收純量, 不適用(傳列物件回null)
-//  P5 非主鍵欄之繼承可列舉欄位與類別getter: 既有處置不變
+//  P5 非主鍵欄之繼承可列舉欄位與類別getter: 不取不寫入(R-WF-04)
 //註: 每個案例以原生SQL(經jet)清表與驗證, 驗證不倚賴受測之函數; 以importSrc取受測之src, 可以WORM_SRC_DIR指向修改前之src做[修前紅]
 
 
