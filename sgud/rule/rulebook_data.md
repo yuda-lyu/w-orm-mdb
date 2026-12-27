@@ -26,7 +26,7 @@
 
 ### R-DATE-02 整批語意
 
-- 任一筆任一欄越界或無效 → **整批 reject、資料庫不變**(含 `save` 的 `autoInsert:false` 與不會寫入者;不降為該筆 `ok:0`)、`error` 事件恰一次、`change` 不發。與 `procPk` 同時機,與 w-orm-reladb 1.1.11 一致(D3)。
+- 任一筆任一欄越界或無效 → **整批 reject、資料庫不變**(含 `save` 的 `autoInsert:false` 與不會寫入者;不降為該筆 `ok:0`;惟 `save` 中已由更早之預檢〔主鍵與字串之良構、位元組值〕定為 `ok: 0` 之列不檢查日期,其日期不影響同批)、`error` 事件恰一次、`change` 不發。與 `procPk` 同時機,與 w-orm-reladb 1.1.11 一致(D3)。
 - 原況(1.0.38):`insert` 於 Jet 報錯時同批好筆已寫入(`stopOnError:false`、無交易,T4);`save` 為逐筆 `ok:0`+`err`(好筆已寫)。
 
 ### R-DATE-03 訊息

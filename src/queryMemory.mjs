@@ -12,6 +12,7 @@ import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
 import importModels from 'w-orm-reladb/src/importModels.mjs'
 import isModelFileName from 'w-orm-reladb/src/isModelFileName.mjs'
 import { TPS_STR, isPkCol, genInnerKeys } from './pk.mjs'
+import { isBinCol } from './bytes.mjs'
 
 
 //本模組以固定詞彙reject之字串訊息(R-DIAG: WOrmMdb之outErr據以原樣交出, 不經diag.err; 固定字串經遮罩挖空可反推短密碼)
@@ -162,7 +163,7 @@ function getTypeNocase(tp) {
  * 本套件不改寫非主鍵條件(R-FIND-00)，故改為fail-closed；欄須如實宣告為上列白名單欄型(Jet之DATETIME宣告為DATE，時間值以1899-12-30為日期)
  * 註: 以屬性名或資料庫欄名(attr.field)完全相符解析欄位(與cvFind之嚴格鍵一致，歧義與不存在者留給cvFind拒收)；以getColKind(含type.key後備)判定而不用instanceof(重複安裝兩份sequelize時instanceof為假)；
  * VIRTUAL非資料庫欄，不在此判，交cvFind以unknown column name拒收；路徑格式同cvFind之find.欄名，
- * 訊息固定詞彙(型別名稱取自model之type.key，非條件值；無法辨識者為unknown)而不回顯條件值；不引用該欄者(含空條件)不受影響
+ * 訊息固定詞彙(型別名稱取自model之type.key，非條件值；以文字宣告之二進位型別為BLOB，其餘無法辨識者為unknown)而不回顯條件值；不引用該欄者(含空條件)不受影響
  * 註: 須於讀取全表與寫入前呼叫(見WOrmMdb.mjs之findAll)，令拒收時不讀、不寫、不刪
  *
  * @param {Object} attrs 輸入資料表欄位定義物件，取自model之rawAttributes
@@ -199,7 +200,9 @@ function chkFindColKind(attrs, find, path = 'find') {
             if (typeof key === 'string' && /^[A-Z][A-Z0-9 _]{0,31}$/.test(key)) {
                 return key
             }
-            return 'unknown'
+
+            //以文字宣告之二進位型別(如'IMAGE')無type.key, 與DataTypes.BLOB回報同一名稱(R-BYTES-06)
+            return isBinCol(get(attrs, [a, 'type'])) ? 'BLOB' : 'unknown'
         }
         return null
     }

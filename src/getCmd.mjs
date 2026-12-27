@@ -19,7 +19,7 @@ const getSeconds = Date.prototype.getSeconds
 
 //產生送交Jet引擎執行之SQL文字
 //
-//本模組僅產生固定形狀之語句: 全表查詢、依主鍵查詢、依主鍵清單查詢(僅供insert撞鍵核對之快速路徑)、常值相等之判定(僅供多筆insert核對同批內之主鍵變體)、插入、依主鍵更新、依主鍵刪除、清空全表。
+//本模組僅產生固定形狀之語句: 全表查詢、依主鍵查詢、依主鍵清單查詢(僅供insert撞鍵核對之快速路徑)、常值相等之判定(僅供多筆insert核對同批內之主鍵變體)、欄位是否為二進位之判定、插入、依主鍵更新、依主鍵刪除、清空全表。
 //主鍵之定位(查詢、更新、刪除)一律用=而不用IN下結論, 因Jet對長字串之IN與=不等價(已實測255個é之主鍵IN不中而=命中)。
 //複雜查詢條件($in、$nin、$regex等)一律不送Jet, 而由Jet取回全部數據後於記憶體sqlite內過濾(見queryMemory.mjs),
 //因Access之SQL方言不支援該些運算子。故此處不需要通用之WHERE產生器。
@@ -56,6 +56,7 @@ function escId(s) {
  *
  * 註: 字串以單引號包覆，內部單引號以連續兩個單引號跳脫(Jet之標準跳脫方式)
  * 註: 不可用N'...'前綴，該為SQL Server語法，Jet不支援
+ * 註: Buffer以0x...表示，長度0者以空字串表示(Jet視0x為語法錯誤)；只有二進位欄之值會是Buffer，其他欄位之位元組值已由寫入前檢核拒絕(見bytes.mjs，R-BYTES)
  * 註: 日期物件以#...#表示(本地分量，秒以下捨去；本地年須在100–9999，否則拋出，見dateRange.mjs)，字串則維持引號由Jet自行隱式轉換
  *
  * @param {*} v 輸入值
@@ -66,6 +67,11 @@ function escVal(v) {
     //null
     if (v === null || v === undefined) {
         return 'NULL'
+    }
+
+    //Buffer
+    if (Buffer.isBuffer(v)) {
+        return v.length > 0 ? `0x${v.toString('hex')}` : `''`
     }
 
     //boolean
@@ -203,6 +209,35 @@ function getEquals(v, vs) {
 
 
 /**
+ * 產生判定欄位於Jet是否為二進位之查詢語句，回傳一列一欄v，由isBinRow判讀
+ *
+ * 註: 以恆假之查詢與文字常值聯集，其欄型由該欄位決定：二進位欄之a成為位元組61 00，經執行檔以base64輸出為YQA=，文字、數值、日期、是否欄仍為a(已實測，空表亦同)
+ * 註: Jet之聯集查詢須有來源資料表，故以恆有一列之Count(*)供給
+ *
+ * @param {String} tableName 輸入資料表名稱字串
+ * @param {String} col 輸入欄位名字串
+ * @returns {String} 回傳SQL字串
+ */
+function getIsBin(tableName, col) {
+    let t = escId(tableName)
+    return `SELECT ${escId(col)} AS [v] FROM ${t} WHERE 1 = 0 UNION ALL SELECT 'a' AS [v] FROM (SELECT Count(*) AS [n] FROM ${t} WHERE 1 = 0) AS [x]`
+}
+
+
+/**
+ * 判讀getIsBin之查詢結果
+ *
+ * 註: 查詢失敗者(如資料表無該欄)無從得知，依model之宣告視為二進位，由其後之語句回報原因
+ *
+ * @param {Object} rr 輸入該查詢之結果
+ * @returns {Boolean} 回傳是否為二進位布林值
+ */
+function isBinRow(rr) {
+    return !rr.ok || rr.rows[0].v !== 'a'
+}
+
+
+/**
  * 產生插入語句
  *
  * 註: Access不支援一次插入多組VALUES，故一次僅處理一筆
@@ -311,6 +346,8 @@ export {
     getSelectByPk,
     getSelectByPks,
     getEquals,
+    getIsBin,
+    isBinRow,
     getInsert,
     getSets,
     getUpdate,

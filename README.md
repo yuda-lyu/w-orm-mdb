@@ -305,7 +305,7 @@ Every operation starts `connMDB.exe` one or more times and exchanges the request
 
 `insert` with several rows is all or nothing. Rows whose primary key already exists are skipped; the others are written in one transaction. If one of them fails for any other reason (another unique index, a value that does not fit the column), the call rejects and none of them is written. Which keys are equal is decided by Jet (letter case, trailing spaces and width are ignored), also within the batch: the first of them is written. The same object may occur more than once in a batch; each occurrence is copied and counts as a row of its own. When another process inserts one of the keys first, the package checks the existing keys again and repeats the transaction; after five attempts in a row that bring no progress it rejects with Jet's error, and nothing is written.
 
-**Locks.** Jet locks parts of the file while a transaction runs. A write that meets a lock of another process has not taken effect (a transaction is undone), so `insert`, `insertBulk`, `save`, `del` and `delAll` wait and repeat it; `save` and `del` repeat only the rows that met the lock. Rows of one batch with the same primary key take effect in the order of the input: a later one waits for an earlier one that met a lock, so the final content and the result of each row are the same as without the lock. Whether `save` has to write a row is decided from the content read before the batch is written, with or without a lock: a later row that equals that old content is not written, and the earlier row with the same key stays. The pauses grow from 0.1 to 3 seconds. The wait ends after `opt.queryTimeoutMs`, counted within one call from the first lock it meets; the limit is for the waiting, the last attempt starts when it is reached (a little later on a busy system). Then the last answer of Jet stands (`Could not update; currently locked.` and the like): `insert`, `insertBulk` and `delAll` reject, `save` and `del` give it as the `err` of the rows concerned. A write that ended with `query timeout`, or whose answer is missing, is not repeated.
+**Locks.** Jet locks parts of the file while a transaction runs. A write that meets a lock of another process has not taken effect (a transaction is undone), so `insert`, `insertBulk`, `save`, `del` and `delAll` wait and repeat it; `save` and `del` repeat only the rows that met the lock. Rows of one batch with the same primary key take effect in the order of the input: a later one waits for an earlier one that met a lock, so the final content and the result of each row are the same as without the lock. Whether `save` has to write a row is decided from the content read before the batch is written, with or without a lock; a row whose key occurs earlier in the batch, in a row that is written, is always written, so the last one stays. The pauses grow from 0.1 to 3 seconds. The wait ends after `opt.queryTimeoutMs`, counted within one call from the first lock it meets; the limit is for the waiting, the last attempt starts when it is reached (a little later on a busy system). Then the last answer of Jet stands (`Could not update; currently locked.` and the like): `insert`, `insertBulk` and `delAll` reject, `save` and `del` give it as the `err` of the rows concerned. A write that ended with `query timeout`, or whose answer is missing, is not repeated.
 
 While one operation waits, the other operations of the same process wait behind it, in order: with `opt.useStable` (the default) all instances share one queue. Split very large batches so that locks are not held for long, and set a lower `opt.queryTimeoutMs` if you would rather have the error early.
 
@@ -446,6 +446,84 @@ When the single diagnostic exit was introduced (after 1.0.42) only what is print
 Smaller changes: a model file that exists but cannot be loaded is reported as `can not import model: <table>, failed to load <file>: <reason>` instead of advice to generate it (a missing file keeps its message). An `opt.modelType` other than `'js'` and `'json'` counts as not given, so the message names the `.js` file that is really looked for. Column names and `opt.pk` are never read as a path, so a name with a `.` does not reach into nested objects. Query output of any size can be read. The temporary files of a call are deleted also when the executable had to be ended.
 
 What did **not** change: a primary key that already exists is skipped and never overwritten, duplicate keys inside one batch count once, `returnList` has the length and the order of the input, `insertBulk` rejects on a key conflict, one failed row of `save` or `del` does not stop the others, a single row is inserted with one statement, and `close()` of the object that `init()` gives you still rejects when closing fails.
+
+### Binary columns
+
+A binary column is a column that is binary in Jet (`LONGBINARY`, `IMAGE`, `OLEOBJECT`, `VARBINARY`, `BINARY`) **and** that the model declares as binary: `DataTypes.BLOB`, `STRING.BINARY`, `CHAR.BINARY`, or a type written as text whose name contains `blob`, `binary` or `image`.
+
+```js
+//model: content: { type: DataTypes.BLOB }
+await wo.insert({ id: 'a', content: Buffer.from([0, 255, 1]) })
+let row = await wo.selectByPk('a')
+// row.content => <Buffer 00 ff 01>
+```
+
+| Value | In a binary column | In any other column |
+|---|---|---|
+| `Buffer`, a typed array, `DataView`, `ArrayBuffer`, `SharedArrayBuffer` | exactly the bytes it covers are stored | fails: `invalid data: bytes can not be stored at [data[<k>].<column>]` |
+| a string | its UTF-8 bytes | as before |
+| an array of finite numbers | the lowest 8 bits of each element | as before |
+| `null` | `NULL` | as before |
+| `Blob`, `File` | fails: `invalid data: a Blob can not be stored at [data[<k>].<column>]`; read it first: `Buffer.from(await blob.arrayBuffer())` | the same |
+| anything else (an object, a number, a boolean, a `Date`, an array with other elements) | fails: `invalid data: only bytes, a string or an array of numbers can be stored at [data[<k>].<column>]` | as before |
+
+"Fails" means: `insert` and `insertBulk` reject and write nothing; `save` gives `ok: 0` with the message as `err` for that row and goes on with the others. `select` and `selectByPk` return a `Buffer`. `save` compares the bytes, so saving the same bytes again gives `nModified: 0`. Setters and hooks of the model are not run by this package, so the value you pass is the value that is checked and stored.
+
+Limits:
+
+- The binary columns of one row hold at most 1500000 bytes together per write, because the length of a Jet statement is limited. More fails with `invalid data: bytes are too long at [data[<k>].<column>], at most 1500000 bytes in one row`; nothing is cut off. A long text in the same row counts towards the length of the statement too; if that makes it too long, Jet refuses the row with its own message.
+- Bytes that are longer than the column (21 bytes in a `VARBINARY(20)`) are refused by Jet with its own message, and nothing is cut off. A `BINARY(n)` column has a fixed length: Jet fills shorter values with `00`, and that is what you read back.
+- A binary column cannot be used in the `find` of `select` and `delAll`: `invalid find: column type BLOB is not supported at [find.<column>]`. Filter by another column, or filter the rows after `select`.
+- A column that is declared as binary but holds text in Jet stays a text column: strings are stored and read as text, bytes are refused. A column that is binary in Jet but declared as something else is not handled: declare it as `BLOB`.
+- `insert`, `insertBulk` and `save` start the executable once more when a column declared as binary is given a value. Every row is held in memory as text while it is written, so write large values in small batches.
+
+### Breaking changes: bytes in binary columns (versions after 1.0.125)
+
+| What | Before | Now | What to do |
+|---|---|---|---|
+| `Buffer` or a string in a binary column | the text of the value was stored, as UTF-16LE | the bytes are stored; a string is stored as UTF-8 | write old rows again, see below |
+| a typed array or an array of numbers in a binary column | the text `1,2,3` was stored, as UTF-16LE | the bytes are stored | the same |
+| `ArrayBuffer`, `SharedArrayBuffer`, `DataView`, `Blob` or an object in a binary column | a text such as `[object ArrayBuffer]` was stored | the bytes are stored; a `Blob` or an object fails | write the rows again from the source |
+| a number, a boolean or a `Date` in a binary column | the internal bytes of Jet for that value were stored | fails | convert it to bytes or to a string yourself |
+| bytes or a `Blob` in a column that is not binary | the text of the value was stored, converted by Jet to the type of the column (`new Uint8Array([1, 2, 3])` became the number `123`), or Jet refused it | fails | declare the column as binary, or convert the value |
+| reading a binary column | a base64 string | a `Buffer` | remove your `Buffer.from(value, 'base64')` |
+| `find` with a `STRING.BINARY` or `CHAR.BINARY` column that is binary in Jet | compared with the base64 string | rejects | filter by another column |
+
+**Old rows are not converted.** Nothing in the file tells them apart from other bytes, so you have to know which rows were written by version 1.0.125 or older, and what kind of value was given. Bytes that another program wrote are not affected and must not be converted. Make a copy of the file, then convert each old row once:
+
+```js
+//olds: the rows written by version 1.0.125 or older and what was given then:
+//'text' for a string or a Buffer, Uint8Array for an array of numbers, otherwise the class of the typed array
+let olds = [
+    { id: 'a', kind: 'text' },
+    { id: 'b', kind: Uint8Array },
+    { id: 'c', kind: Uint16Array },
+]
+
+//b: the Buffer read by the new version
+let fromOld = (b, kind) => {
+    let s = b.toString('utf16le')
+    if (b.length % 2 !== 0 || s.includes('\uFFFD') || s.startsWith('[object ')) {
+        return null //not written as text by the old version, or the original bytes are lost
+    }
+    if (kind === 'text') {
+        return Buffer.from(s, 'utf8')
+    }
+    let toNum = kind.name.startsWith('Big') ? BigInt : Number
+    let v = kind.from(s === '' ? [] : s.split(','), toNum)
+    return Buffer.from(v.buffer)
+}
+
+for (let { id, kind } of olds) {
+    let row = await wo.selectByPk(id)
+    let b = row === null || row.content === null ? null : fromOld(row.content, kind)
+    if (b !== null) {
+        await wo.save({ id, content: b })
+    }
+}
+```
+
+A `Buffer` that did not hold UTF-8 text (an image, a compressed file) cannot be restored: the bytes were replaced when it was turned into text. `fromOld` answers `null` for it; store it again from the source. In a `BINARY(n)` column Jet filled the old text with `00`, so remove the `\u0000` characters at the end of `s` first. Do not run this on all rows of a table that also has rows written by a newer version or by another program, and do not run it twice on the same row: `fromOld` cannot tell them apart and would change their bytes.
 
 ## 用法
 

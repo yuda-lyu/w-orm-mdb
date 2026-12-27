@@ -2,8 +2,8 @@
 
 本檔只記現況(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本),不寫過程;過程與教訓見 `sgud/exp/experience.md`,規則細節見 `sgud/rule/rulebook*.md`(2026-10-30 起依類型分拆:`rulebook.md` 為「哪類查哪檔」之索引,規則在 `rulebook_pk.md`、`rulebook_find.md`、`rulebook_float.md`、`rulebook_data.md`、`rulebook_diag.md`、`rulebook_bin.md`、`rulebook_open.md`、`rulebook_readable.md`、`rulebook_io.md`;節號與標題不變)。
 
-- 套件版本:`package.json` 為 1.0.124;發布與版號由維護者與主控決定。README〈Breaking changes〉末節「versions after 1.0.124」所列者晚於該版。
-- 依賴現況:`package.json` 範圍 `wsemi ^1.9.127`、`w-orm-reladb ^1.1.104`;`node_modules` 之 `wsemi` 為 1.9.127、`w-orm-reladb` 1.1.104、`w-auto-sequelize` 1.0.128。最低需求:wsemi 診斷共用模組自 1.9.31 起,w-orm-reladb `genModelsByTabs` 之 diag 參數契約與 `src/ownErr.mjs` 自 1.1.18 起、`src/importModels.mjs` 之 `opt.pk` 自 1.1.94 起;由 `unit-diaglog` 釘住。〈最近一次驗證〉各條所載之依賴版本為當時之值。
+- 套件版本:`package.json` 為 1.0.125;發布與版號由維護者與主控決定。README〈Breaking changes〉「versions after 1.0.124」一節所列者 1.0.125 已含;末節「versions after 1.0.125」(二進位欄,R-BYTES)晚於該版。
+- 依賴現況:`package.json` 範圍 `wsemi ^1.9.127`、`w-orm-reladb ^1.1.105`;`node_modules` 之 `wsemi` 為 1.9.127、`w-orm-reladb` 1.1.105、`w-auto-sequelize` 1.0.128。最低需求:wsemi 診斷共用模組自 1.9.31 起,w-orm-reladb `genModelsByTabs` 之 diag 參數契約與 `src/ownErr.mjs` 自 1.1.18 起、`src/importModels.mjs` 之 `opt.pk` 自 1.1.94 起;由 `unit-diaglog` 釘住。〈最近一次驗證〉各條所載之依賴版本為當時之值。
 - 共用函數取自 wsemi 者:曆法判定用 `isday`、`istime`(R-DATE-00;其帶入之 `dayjs` 由 wsemi 提供,本套件不宣告),條件物件之判定用 `isPlainObj`(R-FIND-03);`isestr`、`isbol` 等只收原始值,建構選項為 `String` 包裝物件者視為未給而用預設值。
 
 - 語料 wire 案處置(2026-11-01,orm233): `unit-diaglog-wire` 之 `WIRE_APPLIED`(17)＋`WIRE_NA`(7)對 wsemi 1.9.116 語料 wire 案 24 個全數分類;新增之 A11(`genDiagFunLog` 之 `opt.safeKeys`)、C14(`getDiagBriefErr` 之 `types`)、U22(`getDiagSecrets` 之 `conns`)皆判不適用: `src/WOrmMdb.mjs` 只引入 `getDiag` 與 `getDiagSecrets`,兩者不引入 `genDiagFunLog`;宣告為 `getDiagSecrets({ urls, username, password, paths })`、`patterns:['mdbUrl']`、`safeKeys: SAFE_KEYS`(不匯出之區域常數),無 `codes`、`types`、`conns`.R28(持有共用之連線資源之錯誤值;2026-12-16)亦不適用: 下層之錯誤只以字串或改附之固定詞彙 `Error` 到達本套件,不持有 agent、socket、http2 之 Session、undici 分派器.A07 仍為適用(使用端以 `genDiagFunLog` 之 `funLog` 接管之路徑,測試內 import `genDiagFunLog`).
@@ -36,6 +36,7 @@
 | model 有欄名與 `opt.pk` 只差大小寫者拒絕;寫入語句不分大小寫排除主鍵欄 | R-PKNAME(`rulebook_pk.md`;實作 `src/pk.mjs` 之 `isPkCol`) | `unit-importmodels-name`(S7)、`unit-path-keys`(K3) | 完成(晚於 1.0.124) |
 | `createStorage` 之種類判定(連結以所指者為準)、網址帳密之百分比編碼與不接受之形式 | R-STORAGE、R-URLCRED(`rulebook_io.md`) | `unit-create-storage-kind`、`unit-urlcred`(真 Jet) | 完成(晚於 1.0.124) |
 | 匯入 model 失敗之訊息分辨不存在與載入失敗 | R-MODELNAME-03(`rulebook_data.md`) | `unit-importmodels-name`(S6) | 完成(晚於 1.0.124) |
+| 二進位欄存取位元組值、存錯欄位者明確失敗、上限、讀回為 `Buffer` | R-BYTES(`rulebook_bytes.md`;實作 `src/bytes.mjs`、`src/getCmd.mjs` 之 `getIsBin`、`src/WOrmMdb.mjs` 之 `chkBytes` 與 `queryRows`) | `unit-bytes`(純函數與替身)、`unit-bytes-store`、`unit-bytes-reject`(真 Jet) | 完成(晚於 1.0.125) |
 
 ## 外部執行檔(R-BIN)現況
 
@@ -64,7 +65,7 @@
 
 ## 已知缺口與待辦
 
-1. **依賴下限為 genModelsByTabs 契約之防線**:w-orm-reladb < 1.1.18 之 diag 參數非 wsemi 實例之契約;另 `src/queryMemory.mjs` 所用之 `w-orm-reladb/src/importModels.mjs` 自 1.1.94 起才有 `opt.pk`(較舊者主鍵另名時會以 `id` 為主鍵),故 `package.json` 之下限(現為 `^1.1.104`)不得低於 1.1.94,`unit-diaglog`〈依賴w-orm-reladb之genModelsByTabs之diag參數契約〉釘住。降版須同步取消。
+1. **依賴下限為 genModelsByTabs 契約之防線**:w-orm-reladb < 1.1.18 之 diag 參數非 wsemi 實例之契約;另 `src/queryMemory.mjs` 所用之 `w-orm-reladb/src/importModels.mjs` 自 1.1.94 起才有 `opt.pk`(較舊者主鍵另名時會以 `id` 為主鍵),故 `package.json` 之下限(現為 `^1.1.105`)不得低於 1.1.94,`unit-diaglog`〈依賴w-orm-reladb之genModelsByTabs之diag參數契約〉釘住。降版須同步取消。
 2. 已知限制(R-DIAG-13):LDG9 密碼含未編碼 `@` 之尾段單獨出現時不遮(只有未加密者可如此建構,其帳密不使用);LDG11 reject 清單之短密碼(<4)不遮;LDG12 `init()` 回傳之內部 `jet` 由呼叫端直接呼叫時其錯誤文字為原文(主控裁定維持,不改介面);其餘依 wsemi R-DIAG-01 之已知限制。LDG10(`dialect[…]` 回顯看似 scheme 之秘密)已於 mig-mdb2 解決:`maskDialect` 只回顯已知方言名(見 R-DIAG-13〈mig-mdb2〉)。
 3. 其餘既有已知限制見 rulebook 各節(L、L-FIND、L-WL、LD、LFL、LWF、LO、LIO)。
 4. **R-OPEN 待裁示**:永久性之模糊碼(3031/3049/3045/3356)重試至用盡才回報,錯誤密碼約 3.4 秒;是否對這四碼另設較少嘗試(實測暫態全於第 2 次嘗試恢復)見 R-OPEN LO4。
@@ -72,9 +73,12 @@
 6. 定點數主鍵欄(CURRENCY、DECIMAL)有效位數逾 15 位者讀回後可能無法區分(R-PK 之 L11),README 已列為限制,不改程式。
 7. 已知限制(2026-12-26 裁定不擴大):R-PKNAME-01 只擋與 `opt.pk` 差大小寫之欄名;Jet 另不分全半形與尾端空白(回饋 #17)。
 8. 已知限制(低,留待下一版):批次中非物件之元素(`[null, row]`、`[5]`)於 `insert`、`insertBulk`、`save` 以執行環境之 `TypeError` 文字整批拒絕,單獨之 `[null]` 則回空結果(回饋 #15)。
+9. 二進位欄之已知限制見 R-BYTES 之 LB1~LB6;`isBytes`、`isBinCol`、`toBinary` 於 w-orm-reladb 匯出同判準之函數後改用(回饋 #18)。
 
 ## 最近一次驗證
 
+- 2026-12-27 主控複驗與外審後之修正(晚於 1.0.125;`copyBytes` 逐種容器複製,長度 0 之 `SharedArrayBuffer` 可存入,打包後之 `dist` 不與呼叫端共用 `Buffer`;以文字宣告之二進位欄於條件之拒收訊息為 `BLOB`;README 之還原程式碼只改列出之舊列):全套 `npm test`(經測試鎖)**4527 passing / 610 pending / 0 failing**,exit 0(36 分)。另以自寫之隨機驗收(未加密 120 組、加密 80 組,四條寫入路徑,由 Jet 直接取回比對)0 處不符,同一程式對改前 `src` 可抓到不符。外審 C 類 1 份 6 項:採納 4、改規則文字 1、不採納 1;`dist` 於發布時產製。
+- 2026-12-27 om1673(二進位欄存取位元組值,R-BYTES;新增 `src/bytes.mjs`,改 `src/WOrmMdb.mjs`、`src/getCmd.mjs`;wsemi 1.9.127、w-orm-reladb 1.1.105):全套 `npm test`(經測試鎖)**4524 passing / 610 pending / 0 failing**,exit 0(27 分;較前次增 66 案,即 `unit-bytes`、`unit-bytes-store`、`unit-bytes-reject`)。該三檔對改前 `src` 有 56 案不通過,另以 wsemi 1.9.128 跑過 66 passing。改動行之變異檢查 377 個:殺死 376,等價 1。非位元組值改前改後對拍 12,229 項,差異 0。`dist` 未重建。
 - 2026-12-26 發布前(「versions after 1.0.124」各項;wsemi 1.9.127、w-orm-reladb 1.1.104):全套 `npm test`(經測試鎖)**4458 passing / 610 pending / 0 failing**,exit 0(30 分);pending 為 `unit-wf1`～`unit-wf6` 案例表既定之不適用者。eslint 0。同輪改正 `unit-find-keys` 之 OPTPK 組:`opt.pk` 與欄名只差大小寫者現於匯入 model 後即拒絕(R-PKNAME-01),故「主鍵名之鍵不得繞過嚴格鍵」改以 model 沒有之欄名驗,另補只差大小寫之兩案。
 - 2026-12-26 mdb3(結果檔形狀與嚴格 UTF-8、同批同鍵之先後、同一物件之複製、`undefined` 欄、主鍵欄名大小寫、空批之選項檢核;wsemi 1.9.127、w-orm-reladb 1.1.104):受影響之 28 個測試檔 **1524 passing / 0 failing / 0 pending**,另跑相鄰之 12 個檔(併發、主鍵變體、日期寫入、加密檔等)388 passing / 0 failing / 0 pending;各項以改回舊寫法之副本驗證,21 項全部轉紅。未跑全套 `npm test`,`dist` 未重建。
 - 2026-12-26 mb1553(他方鎖定之等候重做、同批變體一次排除、加密檔帳密之拒收、整批失敗一律拒絕;wsemi 1.9.127、w-orm-reladb 1.1.104):`npm test` **未跑完**,63 個測試檔完成 61 個,3697 passing / 0 failing / 405 pending;`unit-wf5`、`unit-wf6`(字串良構案例表)未完成而停止。各項以改回舊寫法之副本驗證,20 條全部轉紅。
