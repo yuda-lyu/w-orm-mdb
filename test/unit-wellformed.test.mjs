@@ -98,9 +98,9 @@ if (isWindows()) {
             }
         })
 
-        //spec: wsemi 1.9.69起判斷函數(isestr)只收原始值, 以判斷函數守門之opt收到包裝物件即視為未給(與其他非字串opt同一處理, 不另設包裝物件專用分支)
-        //註: 建構時此類opt於預設值階段(isestr為假)即取預設值, 不會抵達chkOrmStr, 故不拋invalid opt.<名>: not a string(wsemi 1.9.68以前isestr收包裝物件而於chkOrmStr被拒, 建構throw)
-        it('String包裝物件作為opt.<db|cl|url|storage|pk>: 與5、{}、空字串同一處理, 視為未給而取預設值, 建構不throw(原為建構throw not a string)', function() {
+        //spec: wsemi 1.9.69起判斷函數(isestr)只收原始值, 包裝物件與其他非字串同一處理, 不另設包裝物件專用分支;
+        //db、cl、url、storage、fdModels給了而不是有內容之字串者拒絕(R-STOREOPT), pk視為未給而取預設值
+        it('String包裝物件作為opt.<db|cl|url|storage|fdModels|pk>: 與5、{}、空字串同一處理, pk取預設值而建構不throw, 其餘拒絕', function() {
             let mkvs = [
                 ['new String', () => new String('x')], // eslint-disable-line no-new-wrappers
                 ['Object(\'x\')', () => Object('x')],
@@ -108,9 +108,10 @@ if (isWindows()) {
                 ['{}', () => ({})],
                 ['空字串', () => ''],
             ]
-            for (let k of ['db', 'cl', 'url', 'storage', 'pk']) {
-                for (let [lb, mkv] of mkvs) {
-                    assert.strict.doesNotThrow(ctor({ [k]: mkv() }), `opt.${k}=${lb}`)
+            for (let [lb, mkv] of mkvs) {
+                assert.strict.doesNotThrow(ctor({ pk: mkv() }), `opt.pk=${lb}`)
+                for (let k of ['db', 'cl', 'url', 'storage', 'fdModels']) {
+                    assert.strict.throws(ctor({ [k]: mkv() }), { message: `invalid opt.${k}: must be a non-empty string` }, `opt.${k}=${lb}`)
                 }
             }
         })
@@ -629,8 +630,8 @@ if (isWindows()) {
                 assert.strict.strictEqual(n, 0, 'protoOpt之getter不得被讀')
             })
 
-            //spec: wsemi 1.9.69起判斷函數只收原始值, 包裝物件與5、{}、空字串同為未給而取預設值(opt.cl預設test、opt.pk預設id)
-            it('opt.cl、opt.pk為String包裝物件: 與5、{}、空字串同一處理, 確實取預設值(cl→test而找不到model, pk→id而可寫入twf)', async function() {
+            //spec: wsemi 1.9.69起判斷函數只收原始值, 包裝物件與5、{}、空字串同一處理: opt.pk視為未給而取預設值id, opt.cl拒絕(R-STOREOPT)
+            it('opt.cl、opt.pk為String包裝物件: 與5、{}、空字串同一處理(cl建構時拒絕, pk→id而可寫入twf)', async function() {
                 let mkvs = [
                     ['new String', (s) => new String(s)], // eslint-disable-line no-new-wrappers
                     ['Object(\'s\')', (s) => Object(s)],
@@ -639,10 +640,7 @@ if (isWindows()) {
                     ['空字串', () => ''],
                 ]
                 for (let [lb, mkv] of mkvs) {
-                    //cl: 給twf之包裝物件不得被採用(採用則可寫入twf); 取預設值test則model不存在而reject
-                    let { w: wc } = freshWo(ctx, { cl: mkv('twf') })
-                    let rej = await wc.insert([mk('d1')]).catch((e) => e)
-                    assert.strict.ok(/can not import model: test/.test(msgOf(rej)), `opt.cl=${lb}: ${msgOf(rej)}`)
+                    assert.strict.throws(() => freshWo(ctx, { cl: mkv('twf') }), { message: 'invalid opt.cl: must be a non-empty string' }, `opt.cl=${lb}`)
                     //pk: 給zz之包裝物件不得被採用(採用則報找不到主鍵欄zz); 取預設值id則可寫入
                     let { w: wp } = freshWo(ctx, { pk: mkv('zz') })
                     await wp.insert([mk('d2')])
@@ -672,9 +670,10 @@ if (isWindows()) {
                 let w2 = wo(o2)
                 await w2.insert([mk('o3')])
                 assert.strict.deepStrictEqual(await ids(w2), ['o2', 'o3'], '不可列舉之storage須被採用(同一個mdb檔)')
-                for (let bad of [null, 'abc', 5, true]) {
-                    assert.strict.throws(() => wo(bad), (err) => err instanceof TypeError && err.message === 'invalid opt: not an object', String(bad))
+                for (let bad of ['abc', 5, true]) {
+                    assert.strict.throws(() => wo(bad), { name: 'Error', message: 'invalid opt: must be an object' }, String(bad))
                 }
+                assert.strict.doesNotThrow(() => wo(null), 'null同undefined為未給')
             })
 
             //註(R-PKOWN-01): 主鍵為原型鏈上之類別getter, 不論其值皆視為未帶, 存取器不被讀取
@@ -1071,8 +1070,8 @@ describe('WOrmMdb wellformed 單一出處與接線站點掃描(R-WF-00)', functi
         let w = readSrc('WOrmMdb.mjs')
         let p = readSrc('pk.mjs')
         let g = readSrc('getCmd.mjs')
-        //WOrmMdb.mjs: 建構設定迴圈1處chkOrmStr、chkWf內1處chkOrmData
-        assert.strict.strictEqual(count(w, /\bchkOrmStr\(/g), 3, 'WOrmMdb.mjs之chkOrmStr呼叫(建構檢核迴圈、解碼後之帳號與密碼)')
+        //WOrmMdb.mjs: 建構之pk 1處chkOrmStr、chkWf內1處chkOrmData
+        assert.strict.strictEqual(count(w, /\bchkOrmStr\(/g), 3, 'WOrmMdb.mjs之chkOrmStr呼叫(建構之pk、解碼後之帳號與密碼; 決定儲存位置之五鍵經w-orm-reladb之getLoc)')
         assert.strict.strictEqual(count(w, /\bchkOrmData\(/g), 2, 'WOrmMdb.mjs之chkOrmData呼叫(chkWf內對攤平列與附帶之容器原物件各一)')
         assert.strict.strictEqual(count(p, /\bchkOrmStr\(/g), 2, 'pk.mjs之chkOrmStr呼叫(chkPkWf與normPk)')
         assert.strict.strictEqual(count(g, /\bchkOrmStr\(/g), 2, 'getCmd.mjs之chkOrmStr呼叫(escVal與escId最後防線)')

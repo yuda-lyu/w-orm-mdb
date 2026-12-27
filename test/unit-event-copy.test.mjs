@@ -6,6 +6,7 @@ import { mkStubInst, DataTypes } from './tools/stubInst.mjs'
 //spec: sgud/rule/rulebook_io.md 之 R-EVCOPY-01(事件所帶之結果為複本)與 R-ERRMSG-01(錯誤訊息文字)
 //  V1 change事件(含save逐筆之insert)傳結果之深層複本: 訂閱函數改寫後, 呼叫端所得之回傳值不變, 其他事件所帶者亦不變
 //  V2 無change訂閱者時不發出事件(不複製)
+//  V3 全部寫入入口之成功與失敗(逐筆失敗、整批reject): 事件所帶之資料與結果、回傳值、呼叫端之資料三者互不影響
 //  M1 error事件與逐筆err取不到訊息者為unknown error(整批reject之值不變, 仍為原值); 取得者遮罩憑證, 且兩者同源
 
 
@@ -64,6 +65,78 @@ describe('unit-event-copy', function() {
         await w.insertBulk({ id: 'a' }, { instance: inst })
         assert.strictEqual(n, 1)
     })
+
+    //spoil, 改寫v之全部內容(含巢狀)
+    let spoil = (v) => {
+        for (let k of Object.keys(v)) {
+            if (typeof v[k] === 'object' && v[k] !== null) {
+                spoil(v[k])
+            }
+            v[k] = 'changed'
+        }
+        if (Array.isArray(v)) {
+            v.length = 0
+        }
+    }
+
+    //runWrite, 以全新之資料執行一次寫入; useSpoil為true時訂閱函數改寫每個事件所帶之全部內容
+    let runWrite = async (fn, bOk, useSpoil) => {
+        let w = mk()
+        let evs = []
+        for (let ev of ['change', 'error']) {
+            w.on(ev, (...args) => {
+                evs.push([ev, args])
+                if (useSpoil) {
+                    spoil(args.slice(1))
+                }
+            })
+        }
+        let data = [{ id: 'a', name: 'x' }, { id: 'b', name: 'y' }]
+        let { inst } = mkStubInst(attrs, (c) => c.type === 'query' ? { ok: true, rows: [] } : bOk ? { ok: true, n: 1 } : { ok: false, error: 'disk full' })
+        let r = await fn(w, data, { instance: inst }).then((res) => ({ res }), (err) => ({ err }))
+        return { r, data, evs }
+    }
+
+    let fails = {
+        insert: [['error'], (r) => r.err],
+        insertBulk: [['error'], (r) => r.err],
+        save: [['error', 'error', 'change'], (r) => r.res.map((v) => v.err).join()],
+        del: [['error', 'error', 'change'], (r) => r.res.map((v) => v.err).join()],
+        delAll: [['error'], (r) => r.err],
+    }
+    for (let [nm, fn] of [
+        ['insert', (w, data, o) => w.insert(data, { ...o, returnList: true })],
+        ['insertBulk', (w, data, o) => w.insertBulk(data, o)],
+        ['save', (w, data, o) => w.save(data, o)],
+        ['del', (w, data, o) => w.del(data, o)],
+        ['delAll', (w, data, o) => w.delAll({}, o)],
+    ]) {
+        for (let bOk of [true, false]) {
+            it(`V3 ${nm}${bOk ? '成功' : '失敗'}: 訂閱函數改寫事件之全部內容, 回傳值與呼叫端之資料不變; 呼叫端改寫回傳值與資料, 事件已得之內容不變`, async function() {
+                let a = await runWrite(fn, bOk, false)
+                let b = await runWrite(fn, bOk, true)
+
+                //前提: 事件確已發出, 失敗者確為失敗
+                let evs = a.evs.map((v) => v[0])
+                if (bOk) {
+                    assert.deepStrictEqual([...new Set(evs)], ['change'])
+                }
+                else {
+                    assert.deepStrictEqual(evs, fails[nm][0])
+                    assert.match(String(fails[nm][1](a.r)), /disk full/)
+                }
+
+                assert.deepStrictEqual(b.r, a.r)
+                assert.deepStrictEqual(b.data, [{ id: 'a', name: 'x' }, { id: 'b', name: 'y' }])
+                assert.deepStrictEqual(b.evs.map((v) => v[0]), evs)
+
+                let before = JSON.stringify(a.evs)
+                spoil(a.r)
+                spoil(a.data)
+                assert.strictEqual(JSON.stringify(a.evs), before)
+            })
+        }
+    }
 
     let empties = [['空字串', ''], ['null', null], ['訊息為空之Error', new Error('')]]
     for (let [nm, e] of empties) {

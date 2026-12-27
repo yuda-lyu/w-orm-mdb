@@ -1,27 +1,18 @@
 import get from 'lodash-es/get.js'
 import isString from 'lodash-es/isString.js'
 import isarr from 'wsemi/src/isarr.mjs'
+import { isBytes, isBinCol } from 'w-orm-reladb/src/cvBytes.mjs'
 import { isPkCol } from './pk.mjs'
 
 
-//二進位欄與位元組值之判定及換算(R-BYTES)
-//isBytes、isBinCol與toBuffer之判準同w-orm-reladb之src/cvBytes.mjs(其1.1.105未匯出), 俟其匯出後改用, 不得各自改動判準
-//以instanceof判定而不用wsemi之isab、isblob: 每列每欄皆須判定, 後者每次需數微秒
+//二進位欄與位元組值之檢核及換算(R-BYTES)
+//何者為位元組值(isBytes)、何種欄位型別宣告為二進位(isBinCol)之判定取自w-orm-reladb之src/cvBytes.mjs, 本套件不另備
+//換算不用其toBuffer: 該函數不檢核所給之值, 陣列之洞、NaN與非數字元素皆存成0或轉為數字, 物件、數值等則拋錯或存成文字, 而本套件須拒絕之(見toBinary)
+//Blob以instanceof判定而不用wsemi之isblob: 每列每欄皆須判定, 後者每次需數微秒
 
 
 //LEN_BYTES_MAX, 一列內各二進位欄合計之位元組數上限: Jet對單一語句之長度有限制(已實測合計1556444可而1556445報3360), 留餘裕給同列之其他欄位
 const LEN_BYTES_MAX = 1500000
-
-
-/**
- * 判定是否為位元組值(Buffer、型別陣列、DataView、ArrayBuffer、SharedArrayBuffer)
- *
- * @param {*} v 輸入任意值
- * @returns {Boolean} 回傳是否為位元組值布林值
- */
-function isBytes(v) {
-    return ArrayBuffer.isView(v) || v instanceof ArrayBuffer || v instanceof SharedArrayBuffer
-}
 
 
 /**
@@ -42,20 +33,6 @@ function copyBytes(v) {
     let r = v instanceof SharedArrayBuffer ? new SharedArrayBuffer(v.byteLength) : new ArrayBuffer(v.byteLength)
     new Uint8Array(r).set(new Uint8Array(v))
     return r
-}
-
-
-/**
- * 判定model之欄位型別是否宣告為二進位: BLOB、STRING與CHAR之BINARY, 與以字串所寫而名稱含blob、binary、image者
- *
- * @param {Object|String} type 輸入欄位型別
- * @returns {Boolean} 回傳是否宣告為二進位布林值
- */
-function isBinCol(type) {
-    if (typeof type === 'string') {
-        return /blob|binary|image/i.test(type)
-    }
-    return get(type, 'key') === 'BLOB' || get(type, '_binary') === true
 }
 
 
@@ -169,4 +146,4 @@ function cvReadBins(rows, bins) {
 }
 
 
-export { LEN_BYTES_MAX, isBytes, copyBytes, isBinCol, getDeclBins, toBinary, cvRowBytes, cvReadBins }
+export { LEN_BYTES_MAX, copyBytes, getDeclBins, toBinary, cvRowBytes, cvReadBins }

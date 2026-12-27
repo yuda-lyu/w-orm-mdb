@@ -31,9 +31,9 @@ describe('unit-bytes', function() {
             bs = await importSrc('bytes.mjs')
         })
 
-        it('isBinCol: BLOB、STRING與CHAR之BINARY, 與名稱含blob、binary、image之字串型別為二進位, 其餘皆否', function() {
+        it('宣告為二進位之欄位型別: BLOB、STRING與CHAR之BINARY, 與名稱含blob、binary、image之字串型別, 其餘皆否', function() {
             let isBin = (type) => {
-                return bs.isBinCol(type)
+                return bs.getDeclBins({ a: { type } }, ['a'], 'id').length === 1
             }
 
             //DataTypes全部型別逐一判定, 只有BLOB為二進位
@@ -54,8 +54,19 @@ describe('unit-bytes', function() {
             for (let t of ['IMAGE', 'LongBinary', 'VARBINARY(20)', 'blob']) {
                 assert.equal(isBin(t), true, t)
             }
-            for (let t of ['TEXT', 'MONEY', '', undefined, null, {}]) {
+            //引號內之文字不是型別名
+            for (let t of ['TEXT', 'MONEY', '', undefined, null, {}, 'ENUM(\'image\')', 'ENUM(\'a\',\'blob\')', 'TEXT DEFAULT \'binary\'']) {
                 assert.equal(isBin(t), false, String(t))
+            }
+            assert.equal(isBin('VARBINARY(20) DEFAULT \'a\''), true)
+        })
+
+        it('以文字宣告之欄位作條件時所報之型別: 名稱含image等者為BLOB, 只在引號內者不是', async function() {
+            let { chkFindColKind } = await importSrc('queryMemory.mjs')
+            for (let [type, kind] of [['IMAGE', 'BLOB'], ['ENUM(\'image\')', 'unknown']]) {
+                assert.throws(() => chkFindColKind({ a: { type } }, { a: 'x' }), (err) => {
+                    return (err.message ?? err) === `invalid find: column type ${kind} is not supported at [find.a]`
+                })
             }
         })
 

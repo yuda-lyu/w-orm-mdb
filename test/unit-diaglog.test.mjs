@@ -155,9 +155,8 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
             'WOrmMdb.mjs: new Error(\'invalid opt: must be a readable value\'',
             'WOrmMdb.mjs: new Error(`${msg}, opt.url[${maskDiagUrl(opt.url, { schemes: SCHEMES }',
             'WOrmMdb.mjs: new Error(`invalid opt.${curName}: must be a readable value`',
-            'WOrmMdb.mjs: new Error(`invalid opt.${k}: ${why}`',
+            'WOrmMdb.mjs: new Error(`invalid opt.pk: ${whyPk}`',
             'WOrmMdb.mjs: new Error(`invalid opt.${k}: must be a readable value`',
-            'WOrmMdb.mjs: new TypeError(\'invalid opt: not an object\'',
             //readRows.mjs之三者只供模組間判定, 由jet.mjs改為固定詞彙ERR_BAD_RES、ERR_BAD_ROWS後reject, 不轉出
             'readRows.mjs: new Error(\'invalid utf-8\'',
             'readRows.mjs: new Error(\'not a json object\'',

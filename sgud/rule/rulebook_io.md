@@ -106,6 +106,36 @@
 - 兩種拒絕皆發出一次 `error` 事件,不回顯路徑,不啟動執行檔。
 - 建檔失敗者只得系統之一般性訊息,不附原因(執行檔所給者即為 .NET 之一般性訊息)。README 列出常見原因:上層資料夾不存在、檔名不合法或過長、資料庫密碼超過 20 字元。
 
+## R-STOREOPT-01 決定儲存位置之設定給了而無效者拒絕,不改用預設
+
+2026-12-27 立(第 1681 項;w-orm 系列統一規格 T14;同 w-orm-reladb 之 R40)。成因:`opt.url`、`opt.db`、`opt.cl`、`opt.storage`、`opt.fdModels` 給了而不是有內容之字串(設成空字串之環境變數、數值、`URL` 物件)時,原忽略而用預設,資料寫進預設之 `./worm.mdb` 而沒有任何提示。
+
+1. **未給**:`opt` 與五鍵為 `undefined`、`null` 者取預設。
+2. **五鍵無效**:給了而不是有內容之字串者拋 `invalid opt.<鍵>: must be a non-empty string`。只有空白之字串為有內容。
+3. **`opt` 無效**:給了而不是物件者拋 `invalid opt: must be an object`。類別實例、無原型物件、模組命名空間、自訂標籤之物件與 `Proxy` 照收,繼承之鍵照讀;陣列、函數、`Map`、`Date`、包裝物件等內建型別不收。
+4. **時機與訊息**:建構時同步拋 `Error`,先於任何檔案、資料夾與執行檔之動作;固定詞彙,不回顯輸入值;不改寫呼叫端之 `opt`。不可讀者(R-READABLE)、孤立代理(R-WF)、`opt.url` 解析失敗(R-DIAG-06、R-URLCRED-01)之訊息不變。
+5. **次序**:不可讀者先報;其後依 db、cl、url、storage、fdModels 之序檢核本規則與孤立代理,再後為 `pk` 之孤立代理、`useEncryption` 不可讀、`opt.url` 之解析。每鍵只讀一次,檢核之值即使用之值。
+6. **以點結尾**:`opt.storage`、`opt.fdModels` 之任一段(以 `/` 與 `\` 分段)以點結尾者拋 `must not end with a dot`;段落為 `.`、`..` 者照收。Windows 開檔時去除該點,`k.` 與 `k` 為同一檔(實測)。`opt.url`、`opt.db`、`opt.cl` 不套:前二者不組成路徑,`opt.cl` 之後另接副檔名,可否作檔名由 R-MODELNAME 檢核。
+7. **檔名以空白結尾**:`opt.storage` 之最末段以半形空白結尾者拋 `must not end with a space`(`k ` 與 `k` 為同一檔,實測)。最末段依 `path.win32.resolve` 取,`k /`、`k /.` 亦屬之。資料夾之名稱以空白結尾者為另一處(實測),照收;`opt.fdModels` 只為資料夾,不套。與 6 皆不合者報 6。
+8. **與 w-orm-reladb 之差異**:該套件之 `file:` 開頭者交 sqlite 處置而不套 6、7;本套件一律為檔案路徑,照套。
+9. **`genModelsByTabs(fd, …)` 之 `fd`**:同 `opt.fdModels` 之 1、2、4、6 與孤立代理,訊息以 `invalid fd: ` 開頭,同步拋出,先於建立資料夾與寫檔;未給者為 `./models`(不取 `opt.fdModels`,維持原行為)。
+10. **不適用**:`modelType`、`pk`、`autoGenPk`、`useStable`、`useEncryption`、`queryTimeoutMs`、`logging`、`logDetail`、`funLog`,可讀而型別不符者仍忽略並用預設。
+11. **不檢**:只有大小寫不同之名稱於 Windows 為同一檔,README 載明。
+
+公開入口之核對(單次呼叫可否覆寫上列各鍵):
+
+| 入口 | 可覆寫者 | 處置 |
+|---|---|---|
+| `WOrmMdb(opt)` | 五鍵 | 1～8 |
+| `genModelsByTabs(fd, tabs, opt)` | `fd`(即寫出 model 檔之資料夾) | 9 |
+| `createStorage()`、`init()` | 無引數 | 不適用 |
+| `select`、`selectByPk`、`insert`、`insertBulk`、`save`、`del`、`delAll` 之 `option` | 只有 `instance`(`init()` 所得之實例,其位置於建構時已定)與 `returnList`、`autoInsert` | 不適用 |
+| `WOrmMdb.ensureBins(opt)` | 執行檔之快取位置,非資料之位置 | 不適用,由 wsemi `fsEnsureBins` 檢核 |
+
+- **單一擁有者**:`w-orm-reladb/src/chkStoreOpt.mjs` 之 `chkOpt`、`getLoc`,本套件直接匯入而不另備;不套 6 者由呼叫端以 `getLoc` 之第 4 引數(`noPath`)指定。7 之 `chkFileName` 在 `src/WOrmMdb.mjs`,與 w-orm-reladb 之同名函數同判準(該套件未匯出,回饋 #21)。
+- **測試案例表**:`test/tools/storeOptCases.mjs` 逐字複製自 w-orm-reladb 之同名檔(系列各套件同一份,該檔不隨 npm 包發布),改動時須各套件同步。
+- **盤點**:`rg -n "chkOpt\(|getLoc\(" src/WOrmMdb.mjs` → `chkOpt(` 1 處(先於各鍵之讀取)、`getLoc(` 7 處(`storage` 2、其餘四鍵各 1、`genModelsByTabs` 1)。
+
 ## R-URLCRED-01 網址內之帳號與密碼
 
 - `opt.useEncryption` 為 true 時,帳號與密碼各自以百分比解碼後使用。下列各項於建構時拋 `invalid username or password in opt.url`:
@@ -120,6 +150,7 @@
 ## R-EVCOPY-01 change 事件之結果為複本
 
 - 訂閱函數所得之結果為深層複本,改寫後呼叫端所得之回傳值與其他事件所帶者皆不變;`save` 逐筆之 `insert` 事件亦同。
+- 事件所帶之資料與結果、回傳值、呼叫端所給之資料三者互不影響,成功、逐筆失敗與整批拒絕皆然:資料為呼叫當下之複本(R-WF-04),`error` 事件只帶文字。同一次 `save`、`del` 之各事件所帶之資料列為同一份複本,較前事件之訂閱函數改寫之,較後事件看得到。
 - 無訂閱者時不發出、不複製。
 
 ## R-ERRMSG-01 錯誤訊息文字
@@ -175,8 +206,9 @@
 | R-PATH-01 | `test/unit-path-keys.test.mjs`(純函數、替身實例、原始碼掃描) |
 | R-SAVESAME-01 | `test/unit-save.test.mjs` |
 | R-STORAGE-01 | `test/unit-create-storage-kind.test.mjs`、`test/unit-create-storage.test.mjs` |
+| R-STOREOPT-01 | `test/unit-storeopt.test.mjs`(五鍵 × 無效值 15 種、`opt` 35 種、名稱、未給、照收之 `opt` 形式、次序、每鍵讀取次數、`genModelsByTabs` 之 `fd`;每一拒絕案同時斷言沒有建出檔案、沒有採用任何位置;觀察工具 `test/tools/storeOptWatch.mjs`)、`test/unit-wellformed.test.mjs`、`test/unit-readable.test.mjs` |
 | R-URLCRED-01 | `test/unit-urlcred.test.mjs`(真 Jet 建檔與重新開啟)、`test/unit-urlerr.test.mjs` |
-| R-EVCOPY-01、R-ERRMSG-01 | `test/unit-event-copy.test.mjs`、`test/unit-event.test.mjs` |
+| R-EVCOPY-01、R-ERRMSG-01 | `test/unit-event-copy.test.mjs`(V3 為五個寫入函數 × 成功與失敗)、`test/unit-event.test.mjs` |
 | R-ROWFORM-01 | `test/unit-rowforms.test.mjs`(本套件與 w-orm-reladb 對照;F4 只有一列、F5 同一物件多次) |
 | R-OPTVAL-01 | `test/unit-options.test.mjs`(O3 為無資料時);`opt.queryTimeoutMs` 見 `test/unit-jet-io.test.mjs` |
 

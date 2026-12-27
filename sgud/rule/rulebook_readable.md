@@ -11,7 +11,7 @@
 - **不可讀**(讀取即拋錯)→ 走**原失敗通道**,訊息為固定詞彙 `invalid <名稱>: must be a readable value`(不含原例外文字與值,**一律本套件之固定詞彙,不轉出呼叫端物件〔存取器、Proxy 陷阱、巢狀值〕拋出之文字**);
 - **可讀而型別不符** → 照既有處理(行為不變);
 - `insert`、`insertBulk`、`save`、`del` **先讀取全部選項,再判定有無資料**:無資料(如空陣列)時,選項不可讀者亦依下列 A1、A2 拒絕;
-- **探針置於判斷函數(或讀取)已判為無效/已拋錯之後**:有效輸入不多讀(`opt` 成員於建構僅讀一次、`option` 只讀所需成員,有測試);
+- **探針置於判斷函數(或讀取)已判為無效/已拋錯之後**:有效輸入不多讀(`opt` 本身之標籤讀一次以判定是否為物件〔R-STOREOPT-01 之 3〕、其成員於建構僅讀一次、`option` 只讀所需成員,有測試);
 - **A1 容器本身不可讀**(已撤銷之 Proxy、`ownKeys`/`get`/`Symbol.toStringTag` 陷阱拋錯致讀其成員即拋錯,以 `chkReadable(容器)` 判定)→ `invalid option: …`(建構為 `invalid opt: …`);
 - **A2 存取器拋錯**(容器可讀〔`chkReadable` 不呼叫存取器〕而成員為拋錯之 getter、或僅對字串鍵拋錯之 `get` 陷阱)→ `invalid option.<成員名>: …`(`instance`、`returnList`、`autoInsert`)、`invalid opt.<成員名>: …`(建構之 11 個選項名稱:`url`、`db`、`cl`、`fdModels`、`modelType`、`logging`、`pk`、`autoGenPk`、`useStable`、`storage`、`useEncryption`)。建構時讀到**非選項名稱之自訂鍵**之存取器拋錯 → `invalid opt: …`(不回顯鍵名);
 - **A2 之例外(第 557 項全族,主控裁;oro557f3)**:`opt.logDetail`、`opt.funLog` 由 wsemi `getDiag` 處置(診斷出口永不失敗,dspec C15),其**存取器或 `get` 陷阱拋錯者視為未給**(用預設:`logDetail` 關、無 `funLog`),**建構成功**、不 throw、不轉出拋出者之文字。本庫於建構時讀取並複製全部選項(第 66 項),此二鍵之讀取各自包 `try`(複製迴圈內,`catch` 令複本值為 `undefined`);兩者各自獨立(一者拋錯不影響另一者生效),其餘選項之拋錯不被遮掉(`logDetail` 與 `url` 同時拋錯 → `invalid opt.url`)。此二鍵之**值**本身不可讀(已撤銷之 Proxy 等)者原樣複製、建構成功,同由 `getDiag` 處置(核實不改);
@@ -24,8 +24,9 @@
 
 | 站點(`src/WOrmMdb.mjs`) | 判斷 | 不可讀之處置 | 名稱 |
 |---|---|---|---|
-| 建構 `opt` 本身(`for…in` 與成員讀取之 `try`) | `typeof` 為物件 | 同步 `throw Error`:`chkReadable(opt, { ownKeys: true })` 非空 → `invalid opt: …`;否則為成員存取器或陷阱拋錯 → `invalid opt.<成員名>: …`(`curName` 為正在讀取之選項名稱;非選項名稱者以 `invalid opt: …`)。**例外**:`logDetail`、`funLog` 之讀取內層另包 `try`,拋錯者複本值為 `undefined`(視為未給),不進此 `catch` | `opt`、`opt.<成員名>`(12 個) |
-| 建構 `opt.url/db/cl/fdModels/modelType/pk/storage` | `isestr` 回 false | 同步 `throw`(`chkReadable(v)`) | `opt.<成員名>` |
+| 建構 `opt` 本身(`for…in` 與成員讀取之 `try`) | `chkOpt` 判為物件(R-STOREOPT-01) | 同步 `throw Error`:`chkReadable(opt, { ownKeys: true })` 非空 → `invalid opt: …`;否則為成員存取器或陷阱拋錯 → `invalid opt.<成員名>: …`(`curName` 為正在讀取之選項名稱;非選項名稱者以 `invalid opt: …`)。**例外**:`logDetail`、`funLog` 之讀取內層另包 `try`,拋錯者複本值為 `undefined`(視為未給),不進此 `catch` | `opt`、`opt.<成員名>`(12 個) |
+| 建構 `opt.modelType/pk` | `isestr` 回 false | 同步 `throw`(`chkReadable(v)`) | `opt.<成員名>` |
+| 建構 `opt.url/db/cl/fdModels/storage` | 恆探;可讀而無效者其後依 R-STOREOPT-01 拒絕 | 同上 | `opt.<成員名>` |
 | 建構 `opt.autoGenPk/useStable/useEncryption` | `isbol` 回 false | 同上 | `opt.<成員名>` |
 | 建構 `opt.queryTimeoutMs` | `iseint(…, { use: 'timer', min: 1 })` 回 false | 同上 | `opt.<成員名>` |
 | `snap`(insert、insertBulk、save、del 之 `data`) | `cloneDeep` 與攤平拋錯(任何原因) | `rejectIn`:`error` 事件恰一次(`data` 為 `null`)後 reject;資料庫不變 | `data` |
@@ -37,7 +38,7 @@
 
 ### R-READABLE-02 與其他 w-orm 套件之差異(有意)與已知限制
 
-1. `opt` 本身之 `Symbol.toStringTag` 拋錯者:建構子不讀標籤(`for…in` 與成員讀取不經標籤),故建構成功(同 w-orm-lmdb 之 `getOptVal`:只在讀取拋錯後才探);`ownKeys`、`get` 陷阱拋錯者與已撤銷之 Proxy 則同步 throw `invalid opt: must be a readable value`。
+1. `opt` 本身之 `Symbol.toStringTag` 拋錯者:`chkOpt` 讀取標籤拋錯時視為物件,`for…in` 與成員讀取不經標籤,故建構成功(同 w-orm-lmdb 之 `getOptVal`:只在讀取拋錯後才探);`ownKeys`、`get` 陷阱拋錯者與已撤銷之 Proxy 則同步 throw `invalid opt: must be a readable value`。
 2. **原型上之存取器(類別實例之 getter)不被讀取**:`flatRow` 只取自有可列舉屬性(`rulebook_io.md` 之 R-ROWFORM-01),故其拋錯或回傳不可讀值皆不影響本次操作,該欄不寫入。(1.0.124 以前為攤平時讀取,拋錯延後至該欄位被使用時以原文字拒絕。)
 3. **〔已解,oro557f3〕** 原型鏈為拋錯之 Proxy(`Object.create(<ownKeys 或 getPrototypeOf 拋錯之 Proxy>)`)之 `data`:`cloneDeep` 不碰原型鏈而成功,`iseobj` 之 `for…in` 拋錯回 `false`,原被視為「無資料」靜默回 `{ n: 0, nInserted: 0, ok: 1 }`/`[]`、無 `error` 事件(舊碼既有);現於 `snap` 之判無效分支以 `isDataReadable(d)` 分辨,不可讀者固定詞彙拒絕(見 R-READABLE-00 A3 之補)。邊界:`getOwnPropertyDescriptor` 陷阱拋錯之原型於 `cloneDeep` 之複製階段即拋(A3,原即合規);`chkReadable` 不呼叫存取器,原型鏈上之 getter 不被讀取(第 2 項)。
 4. `isUnreadableData`(第一輪之標籤 + `elements:'first'` + `ownKeys` 探針)已於全族對齊輪移除:複製處之 catch 不分辨頂層與巢狀(A3);oro557f3 起,判無效分支內之探針為 `isDataReadable`(標籤 `[object Object]` 者加 `ownKeys`;晚於 1.0.124 起不對陣列執行),但只在判無效之分支內執行(有效輸入不多讀)。

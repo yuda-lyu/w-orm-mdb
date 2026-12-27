@@ -4,9 +4,10 @@
 
 ### R-BYTES-00 單一擁有者與站點全集
 
-- 判定與換算只在 `src/bytes.mjs`:`isBytes`(位元組值)、`copyBytes`(複製)、`isBinCol`(model 宣告為二進位)、`getDeclBins`(宣告為二進位之欄,主鍵欄除外)、`toBinary`(存入值換為 `Buffer`)、`cvRowBytes`(一列之檢核與換算)、`cvReadBins`(讀回之 base64 換為 `Buffer`)。
+- `isBytes`(位元組值)、`isBinCol`(model 宣告為二進位)取自 w-orm-reladb 之 `src/cvBytes.mjs`(其 R39;依賴下限 1.1.107 已匯出),本套件不另備。
+- 檢核與換算只在 `src/bytes.mjs`:`copyBytes`(複製)、`getDeclBins`(宣告為二進位之欄,主鍵欄除外)、`toBinary`(存入值換為 `Buffer`)、`cvRowBytes`(一列之檢核與換算)、`cvReadBins`(讀回之 base64 換為 `Buffer`)。
 - 是否於 Jet 為二進位之判定只在 `src/getCmd.mjs` 之 `getIsBin`(語句)與 `isBinRow`(判讀);位元組之 SQL 常值只由 `escVal` 產生。
-- `isBytes`、`isBinCol`、`toBinary` 之判準同 w-orm-reladb 之 `src/cvBytes.mjs`(其 R39)。1.1.105 未匯出,故本套件自備;俟其匯出後改用,期間兩邊之判準須相同。
+- `toBinary` 不改用該檔之 `toBuffer`:有效之值(位元組值、字串、有限數字之陣列)兩者結果相同,無效者不同——`toBinary` 回 `null` 而由 `cvRowBytes` 拒絕,`toBuffer` 不檢核所給之值,陣列之洞、`NaN`、`Infinity` 與非數字元素存成 0 或轉為數字,類陣列物件、`Date` 存成錯值,其餘拋 `TypeError`(65 種值比對,29 種相同、36 種不同)。w-orm-reladb 由 sequelize 與資料庫拒絕這些值,本套件自行產生 SQL,沒有該道檢核。
 - 寫入站點 3、讀取站點 3:
 
 | 入口 | 函數 | 處置 |
@@ -25,7 +26,7 @@
 
 ### R-BYTES-01 二進位欄
 
-二進位欄須同時符合:①model 宣告為二進位(`BLOB`、`STRING` 與 `CHAR` 之 `BINARY`、以字串所寫而名稱含 `blob`、`binary`、`image`);②Jet 之欄型為二進位(`LONGBINARY`、`IMAGE`、`OLEOBJECT`、`VARBINARY`、`BINARY`)。只符合①者(如宣告 `BLOB` 而實為 `MEMO`)依一般欄位處置:字串存為文字,位元組值拒絕。
+二進位欄須同時符合:①model 宣告為二進位(`BLOB`、`STRING` 與 `CHAR` 之 `BINARY`、以字串所寫而名稱含 `blob`、`binary`、`image`,引號內之文字不計,`ENUM('image')` 為文字欄);②Jet 之欄型為二進位(`LONGBINARY`、`IMAGE`、`OLEOBJECT`、`VARBINARY`、`BINARY`)。只符合①者(如宣告 `BLOB` 而實為 `MEMO`)依一般欄位處置:字串存為文字,位元組值拒絕。
 
 - 為何要查②:`0x…` 寫入 `TEXT`、`MEMO` 欄時 Jet 不報錯,而把位元組當成 UTF-16 文字存入;執行檔又以 base64 字串輸出二進位欄,與文字欄分不出。
 - 判定方法:`SELECT [欄] AS [v] FROM [表] WHERE 1 = 0 UNION ALL SELECT 'a' AS [v] FROM (…)`。二進位欄之 `a` 成為位元組 `61 00`(輸出 `YQA=`),其他欄型仍為 `a`;空表、加密檔皆同(已實測 14 種欄型)。以 `0x6100` 為常值者全部欄型皆成為二進位,分不出;`VarType`、`TypeName` 對二進位與文字皆回 `String`,亦不可用。
@@ -88,12 +89,13 @@
 | LB4 | 他 realm 之 `ArrayBuffer`、`SharedArrayBuffer`、`Blob` 不認得;型別陣列與 `DataView` 不受影響 |
 | LB5 | 一批各列於送出前皆以十六進位文字存於記憶體;`cloneDeep` 對型別陣列每 1 MB 約需 0.3 秒。大型值宜分批 |
 | LB6 | GUID 欄宣告為 `BLOB` 者被判為二進位,不支援;應宣告為 `UUID` 或 `STRING` |
+| LB7 | Jet 為二進位而 model 未宣告為二進位者(含只在引號內出現 `image` 等字樣之文字型別,如 `TEXT DEFAULT 'image'`):位元組值拒絕,文字照存而讀回為 base64 文字(實測)。應宣告為 `BLOB`。引號內之字樣於 1.0.127 以前計入判定,此類宣告原可存讀位元組值(主控 2026-12-27 裁定接受,README〈Breaking changes〉已列) |
 
 ### 測試
 
 | 條目 | 測試檔 |
 |---|---|
-| 換算、分類、上限之純函數;R-BYTES-01 查詢之時機與失敗;R-BYTES-05(替身實例) | `test/unit-bytes.test.mjs` |
+| 換算、分類(含引號內之文字)、上限之純函數;R-BYTES-01 查詢之時機與失敗;R-BYTES-05(替身實例) | `test/unit-bytes.test.mjs` |
 | R-BYTES-02、03、04、06(真 Jet;四條寫入路徑,加密檔與未加密檔) | `test/unit-bytes-store.test.mjs` |
 | R-BYTES-02 之拒絕、宣告不符、setter 與 hook 不執行(真 Jet) | `test/unit-bytes-reject.test.mjs` |
 

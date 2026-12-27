@@ -673,12 +673,12 @@ if (isWindows()) {
                 }
             })
 
-            it('opt非物件維持既有TypeError(invalid opt: not an object)', function() {
-                for (let v of [5, 'abc', null, undefined, true]) {
-                    if (v === undefined) {
-                        continue //預設引數
-                    }
-                    assert.strict.throws(() => wo(v), (err) => err instanceof TypeError && err.message === 'invalid opt: not an object')
+            it('opt給了而不是物件: 同步throw invalid opt: must be an object(R-STOREOPT); null、undefined為未給', function() {
+                for (let v of [5, 'abc', true]) {
+                    assert.strict.throws(() => wo(v), { name: 'Error', message: 'invalid opt: must be an object' })
+                }
+                for (let v of [null, undefined]) {
+                    assert.strict.doesNotThrow(() => wo(v))
                 }
             })
 
@@ -751,15 +751,18 @@ if (isWindows()) {
                 }
             }
 
-            it('opt成員可讀而型別不符(5、String包裝物件、空字串、ownKeys拋錯之Proxy)依K3取預設值, 不throw', function() {
-                for (let k of ['url', 'db', 'cl', 'fdModels', 'modelType', 'pk', 'storage', 'autoGenPk', 'useStable', 'useEncryption', 'queryTimeoutMs']) {
-                    for (let mkv of [() => 5, () => new String('x'), () => '', ownKeysThrow]) { // eslint-disable-line no-new-wrappers
+            it('opt成員可讀而型別不符(5、String包裝物件、空字串、ownKeys拋錯之Proxy)依K3取預設值, 不throw; 決定儲存位置之五鍵者拒絕(R-STOREOPT)', function() {
+                for (let mkv of [() => 5, () => new String('x'), () => '', ownKeysThrow]) { // eslint-disable-line no-new-wrappers
+                    for (let k of ['modelType', 'pk', 'autoGenPk', 'useStable', 'useEncryption', 'queryTimeoutMs']) {
                         assert.strict.doesNotThrow(() => wo({ [k]: mkv() }), `opt.${k}`)
+                    }
+                    for (let k of ['url', 'db', 'cl', 'fdModels', 'storage']) {
+                        assert.strict.throws(() => wo({ [k]: mkv() }), { message: `invalid opt.${k}: must be a non-empty string` })
                     }
                 }
             })
 
-            it('有效opt只讀所需之14個成員名稱(探針不在有效路徑上多讀: 不讀Symbol.toStringTag等)', function() {
+            it('有效opt只讀標籤一次(判定opt是否為物件, R-STOREOPT-01之3)與所需之14個成員名稱各一次(探針不在有效路徑上多讀)', function() {
                 let keys = []
                 let o = new Proxy(mkO({}), {
                     get(t, k, r) {
@@ -768,7 +771,8 @@ if (isWindows()) {
                     },
                 })
                 wo(o)
-                assert.strict.deepStrictEqual(keys.filter((k) => typeof k !== 'string'), [], '不讀Symbol鍵(標籤)')
+                assert.strict.deepStrictEqual(keys.filter((k) => typeof k !== 'string'), [Symbol.toStringTag], '標籤只讀一次, 不讀其他Symbol鍵')
+                assert.strict.strictEqual(keys.shift(), Symbol.toStringTag, '標籤先於各成員')
                 assert.strict.strictEqual(new Set(keys).size, keys.length, '每個成員名稱只讀一次')
                 assert.strict.deepStrictEqual(keys.sort(), ['autoGenPk', 'cl', 'db', 'fdModels', 'funLog', 'logDetail', 'logging', 'modelType', 'pk', 'queryTimeoutMs', 'storage', 'url', 'useEncryption', 'useStable'])
             })

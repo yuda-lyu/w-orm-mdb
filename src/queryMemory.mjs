@@ -11,8 +11,8 @@ import cvFind, { getColKind, toFloating } from 'w-orm-reladb/src/cvFind.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
 import importModels from 'w-orm-reladb/src/importModels.mjs'
 import isModelFileName from 'w-orm-reladb/src/isModelFileName.mjs'
+import { isBinCol } from 'w-orm-reladb/src/cvBytes.mjs'
 import { TPS_STR, isPkCol, genInnerKeys } from './pk.mjs'
-import { isBinCol } from './bytes.mjs'
 
 
 //本模組以固定詞彙reject之字串訊息(R-DIAG: WOrmMdb之outErr據以原樣交出, 不經diag.err; 固定字串經遮罩挖空可反推短密碼)
