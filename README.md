@@ -157,7 +157,7 @@ What happens with a string that fails (it never depends on `opt.autoGenPk`: a lo
 | `selectByPk` | `null` (without loading the model or asking Jet) |
 | `select`, `delAll` | `invalid find: …` as before |
 
-Messages use a fixed vocabulary and **never echo the value**: `invalid id: string contains lone surrogate at [data[1].id]` (`string contains NUL` for a NUL in a key), `invalid data: string contains lone surrogate at [data[1].meta.tags[1]]` (a bad key name is shown as `<invalid key>`), `invalid opt.cl: string contains lone surrogate`. The path starts with the batch index and follows `opt.pk` for the key column. The primary key of every row becomes read-only once it has been checked and normalized, so user code that runs while the statements are built (a custom `toString` …) cannot change the key of another row of the same batch (the call fails as a whole instead). The checks run on a copy that is taken when `insert`, `insertBulk`, `save` or `del` is called, and only that copy is written (changing your object, or a prototype it shares, right after the call does not change what is written; the `find` of `select` / `delAll` is copied when the call is executed, as before). A row that is not a plain object (a class instance, `Object.create(proto)`, a subclass of `Array`, a `Map` or `Set`, an object with a custom `Symbol.toStringTag` …; a no-data input such as an empty object or an object with only unrelated getters stays "no data", as before) is flattened into a plain object holding its **own enumerable properties** only (inherited fields and class getters are neither read nor written, and a `toJSON` of the row is not called; up to 1.0.124 they were read and written), while the contents of a container row (the entries of a `Map`, the elements of a `Set`) are still checked from the copied original, so an own getter with side effects or one that answers differently the second time, or an array shared with your object that you change after the call, cannot make the checked value differ from the written one; nested class instances keep their prototype and a `Map` keeps its key objects (shared references, not covered). The constructor options are read once as well (every enumerable option and every option name the package reads, enumerable or not; an options value that is given but is not an object throws `invalid opt: must be an object`). As a last line of defence every string that reaches the SQL text is checked once more (`invalid data: string contains lone surrogate`, without a path), which also covers values produced by `toString`, and so is every table or column identifier (`invalid identifier: string contains lone surrogate`). A `String` wrapper object is checked through its string value and, like any value, written as the plain string (a wrapper as primary key is unwrapped first).
+Messages use a fixed vocabulary and **never echo the value**: `invalid id: string contains lone surrogate at [data[1].id]` (`string contains NUL` for a NUL in a key), `invalid data: string contains lone surrogate at [data[1].meta.tags[1]]` (a bad key name is shown as `<invalid key>`), `invalid opt.cl: string contains lone surrogate`. The path starts with the batch index and follows `opt.pk` for the key column. The primary key of every row becomes read-only once it has been checked and normalized, so user code that runs while the statements are built (a custom `toString` …) cannot change the key of another row of the same batch (the call fails as a whole instead). The checks run on a copy that is taken when `insert`, `insertBulk`, `save` or `del` is called, and only that copy is written (changing your object, or a prototype it shares, right after the call does not change what is written; see [What you give is copied](#what-you-give-is-copied-and-what-counts-as-a-row)). A row that is not a plain object (a class instance, `Object.create(proto)`, an object with a custom `Symbol.toStringTag` …; a no-data input such as an empty object or an object with only unrelated getters stays "no data", as before) is flattened into a plain object holding its **own enumerable properties** only (inherited fields and class getters are neither read nor written, and a `toJSON` of the row is not called; up to 1.0.124 they were read and written), so an own getter with side effects or one that answers differently the second time, or an array shared with your object that you change after the call, cannot make the checked value differ from the written one. Nested class instances are copied and keep their prototype, but the accessors they inherit are not called; a `Map` inside a row keeps its key objects (shared references, not covered). The constructor options are read once as well (every enumerable option and every option name the package reads, enumerable or not; an options value that is given but is not an object throws `invalid opt: must be an object`). As a last line of defence every string that reaches the SQL text is checked once more (`invalid data: string contains lone surrogate`, without a path), which also covers values produced by `toString`, and so is every table or column identifier (`invalid identifier: string contains lone surrogate`). A `String` wrapper object is checked through its string value and, like any value, written as the plain string (a wrapper as primary key is unwrapped first).
 
 **Existing data is not migrated.** Before this release a lone surrogate in a value was stored as U+FFFD (the original cannot be recovered), and such a key could not be written at all. To find rows that may have been affected:
 
@@ -223,7 +223,7 @@ The "before" column is what the previous release (1.0.74) did, measured with the
 
 **Primary keys.** Only three values mean "no primary key given": `undefined`, `null` and `''` (also a missing key). With `autoGenPk: true` a key is generated for them, with `autoGenPk: false` the call rejects as before (`invalid data[0].id, autoGenPk is false`). Any other value that is not a valid primary key is a key that **was given**, and it is no longer replaced by a generated one. Valid keys are non-empty primitive strings and finite primitive numbers (a finite number is stored as the text `String(v)` in a string key column, and as the number in a number key column, as before). This differs from the string-keyed `w-orm-*` packages on one point: they reject every number, because their keys are always strings, and their message ends `not a string`; here the model may declare a number key column, so finite numbers stay valid and the message reads `not a string or finite number` (the same sentence as `w-orm-reladb`, which also accepts finite numbers).
 
-**Limit for fixed-point key columns.** A `CURRENCY` or `DECIMAL` value is read back as a JavaScript number, which holds about 15 significant digits. Primary keys of such a column that have more digits can become the same number and can then not be told apart. Use a text column for such keys.
+**Limit for fixed-point key columns.** A `CURRENCY` or `DECIMAL` value is read back as a JavaScript number, which holds about 15 significant digits. Primary keys of such a column that have more digits can become the same number and can then not be told apart. Use a text column for such keys. The same holds for every other column of these types: the value is stored in full, but a value with more than 15 significant digits is read back as an approximation. Use a text column for amounts that must come back exactly.
 
 | Case | before (1.0.74) | now |
 |---|---|---|
@@ -240,7 +240,7 @@ The "before" column is what the previous release (1.0.74) did, measured with the
 |---|---|---|
 | `insert`, `insertBulk`, `save`, `del` with an unreadable `data` | rejected with the text of the exception thrown while copying (for example `Cannot perform 'IsArray' on a proxy that has been revoked`); no `error` event | rejected with `invalid data: must be a readable value`; one `error` event whose `data` argument is `null`; nothing is written or deleted |
 | `insert`, `insertBulk`, `save`, `del` with an unreadable value **inside** `data` (a row's `id` or field value, an array element after the first, an accessor that throws, a typed-array field whose `get` trap throws) | rejected with the text of the exception thrown while copying; no `error` event | rejected with `invalid data: must be a readable value`; one `error` event whose `data` argument is `null`; nothing is written or deleted. The copy step does not tell the top level from a nested value and does not tell the reason: a value that is readable but cannot be copied (a `Date` whose prototype is `null`, an object nested too deeply) gets the same message |
-| `insert`, `insertBulk`, `save`, `del` with a `data` that copies without error but whose prototype chain throws when it is judged (an object whose prototype is a `Proxy` with a throwing `ownKeys` or `getPrototypeOf` trap, with or without own properties) | taken as "no data": resolved silently with `{ n: 0, nInserted: 0, ok: 1 }` (`insert`, `insertBulk`) or `[]` (`save`, `del`); no `error` event | rejected with `invalid data: must be a readable value`; one `error` event whose `data` argument is `null`; nothing is written or deleted. The extra read happens only when the plain check has already failed, so a valid `data` is not read one more time; a readable value that is not an object or array (`5`, `null`, a string, `{}`, `[]`, a `Map`, a `Date`, a typed array) still answers as before |
+| `insert`, `insertBulk`, `save`, `del` with a `data` that copies without error but whose prototype chain throws when it is judged (an object whose prototype is a `Proxy` with a throwing `ownKeys` or `getPrototypeOf` trap, with or without own properties) | taken as "no data": resolved silently with `{ n: 0, nInserted: 0, ok: 1 }` (`insert`, `insertBulk`) or `[]` (`save`, `del`); no `error` event | versions after 1.0.129: the traps are not triggered; the own fields are the row, and without own fields the `data` counts as "no data" (up to 1.0.129: rejected with `invalid data: must be a readable value`). A `data` that is judged to be "no data" and cannot be read (a function whose `Symbol.toStringTag` getter throws) is rejected with that message and one `error` event whose `data` argument is `null`. The extra read happens only then, so a valid `data` is not read one more time; a readable value that is not an object or array (`5`, `null`, a string, `{}`, `[]`, a `Map`, a `Date`, a typed array) still answers as before |
 | any function with an unreadable `option` (revoked `Proxy`, or a `get` trap that throws) | rejected with the text of the exception thrown while reading `option.instance` (or `returnList`, `autoInsert`), outside the failure path (no `error` event) | rejected with `invalid option: must be a readable value`; one `error` event with `data` `null` |
 | `option.instance`, `option.returnList` or `option.autoInsert` is a getter that throws, or `option` is a `Proxy` whose `get` trap throws only for string keys | rejected with the exception's text, no `error` event | rejected with `invalid option.instance: must be a readable value` (respectively `option.returnList`, `option.autoInsert`); **one `error` event** (`data` `null`); the text of the exception is not passed on |
 | `selectByPk` with an unreadable `pk` (revoked `Proxy`, throwing `Symbol.toStringTag`) | `null` | rejected with `invalid pk: must be a readable value`, one `error` event; a readable value that is not a string (`5` is valid; `true`, `{}`, …) still answers `null` |
@@ -311,9 +311,24 @@ While one operation waits, the other operations of the same process wait behind 
 
 **The executable fails as a whole** (it can not read its request, for example) and gives no result for any row: every function rejects with the reason it gave and emits one `error` event, `save` and `del` included.
 
+### What you give is copied, and what counts as a row
+
+- **The moment of the call counts.** `data`, `find` and the key of `selectByPk` are read and copied when you call the function, also when the call then waits in the queue; of `option` the first level is copied, and `option.instance` is used as it is. You may change, clear or reuse all of it as soon as the function has returned its promise. Bytes whose `ArrayBuffer` has been transferred away cannot be copied: the call rejects with `invalid data: must be a readable value`.
+- **A row is an object**: a plain object, a class instance or an object without a prototype. Only its own, enumerable fields are checked and written. Accessors that it, or an object inside it, inherits from a prototype are not called (`constructor` and `Symbol.toStringTag` of an object inside a row are the exception: they are read while it is copied). Whether a value is an array is decided by `Array.isArray` alone, so an object with a `Symbol.toStringTag` of its own is one row.
+- **`insert`, `insertBulk` and `save` refuse a batch with an item that is not an object** (`null`, a number, a string, an array, a `Date`, a `Map`, a function): the call rejects with `invalid data[<index>]: must be an object` (the lowest index), emits one `error` event and writes nothing, whatever `opt.autoGenPk` is. `del` answers `ok: 0` for such an item. `[]`, `[null]`, `['']`, `[NaN]` and `[[]]` are "no data", as is a value that is not an array and not an object.
+- **Numbers that Jet cannot store**: `NaN`, `Infinity` and `-Infinity` in a number column are stored as `NULL`, without an error. Check for them before you write when the difference matters. In a `find` they are refused.
+- **`opt.storage` must not contain a semicolon**, neither in the path you give nor in the working directory that a relative path starts from: the constructor throws `invalid opt.storage: must not contain a semicolon`.
+- **`opt.storage` must consist of characters that the system code page of the computer can represent** (the "language for non-Unicode programs" of Windows), in the path you give and in the working directory that a relative path starts from. For example, `é` is not in code page 950. The constructor does not check this: with any other character the file cannot be created, or it is created under a name in which a similar character takes its place.
+
+### Events `change` and `error`
+
+- `change` is emitted after the operation as a whole has succeeded, also when it changed no row (the key exists already, nothing matched, the content is the same). Look at `res` for the numbers: `nInserted`, `nModified`, `nDeleted`.
+- Every listener is called, also when another one fails. A listener that throws, or whose promise rejects, does not change the result of the call and does not become an unhandled rejection: one diagnostic line is written for each failure (`change handler threw`, `error handler threw`, see [Diagnostic output](#diagnostic-output-optlogdetail-optfunlog-and-optlogging)).
+- The call does not wait for a promise that a listener returns.
+
 ### User name and password in `opt.url`
 
-An encrypted file (`opt.useEncryption: true`) has the password `<user name>:<password>`, taken from `opt.url`. Write both **percent-encoded**; they are decoded before use. Without `opt.useEncryption` they are not used, and neither decoded nor checked.
+An encrypted file (`opt.useEncryption: true`) has the password `<user name>:<password>`, taken from `opt.url`. Write both **percent-encoded**; they are decoded before use. Without `opt.useEncryption` they are not used, and neither decoded nor checked: `mdb://` is enough.
 
 ```alias
 let url = `mdb://${encodeURIComponent(username)}:${encodeURIComponent(password)}`
@@ -346,7 +361,7 @@ Like every other option, these are read once when the instance is constructed (c
 
 | Label | Summary (`safe`) |
 |---|---|
-| `change handler threw`, `error handler threw` (a `change` or `error` subscriber threw) | `{ mode, errType[, errCode] }` |
+| `change handler threw`, `error handler threw` (a `change` or `error` subscriber threw, or the promise it returned rejected) | `{ mode, errType[, errCode] }` |
 | `sequelize close failed` (the in-memory helper of a finished operation could not be closed; the result does not change) | `{ mode, errType[, errCode] }` |
 | `delete temporary files failed` (no detail is given, since the text would only hold paths) | `{ errType[, errCode] }` |
 | `sql` (`opt.logging: true`) | `{ stmt }` |
@@ -542,6 +557,29 @@ There is no transition period and no option for the old behavior. A refusal happ
 
 What did **not** change: every valid setting, the other options (`modelType`, `pk`, `autoGenPk`, `useStable`, `useEncryption`, `logging` and so on: a readable value of the wrong type still falls back to the default), and the messages for an `opt.url` that cannot be parsed. On Windows `opt.storage` names that differ only in letter case still lead to the same file; the constructor does not check this.
 
+### Breaking changes: listeners, arguments, items that are not objects, paths (versions after 1.0.129)
+
+There is no transition period and no option for the old behavior.
+
+| What | Before | Now | What to do |
+|---|---|---|---|
+| `change` and `error` listeners | called in turn until one of them threw | every listener is called; one that throws, or whose promise rejects, gives one diagnostic line and changes nothing else | remove work-arounds |
+| changing `find`, `option` or the object given as a key directly after the call | the changed content could be used, when the call waited in the queue | what you gave at the moment of the call is used, as for `data` | set everything before the call |
+| an item that is not an object (`null`, a number, a string, an array, a `Date`, a `Map`, a function) in the array given to `insert`, `insertBulk` or `save` | an error of the JavaScript engine, or a row with nothing but a generated key; in `save` the other rows were written; with `opt.autoGenPk: false` the message was `invalid data[<index>].<pk>, autoGenPk is false` | the call rejects before anything is written, with `invalid data[<index>]: must be an object` | filter the array first. `[]` and `[null]` are still "no data" |
+| `[[]]`, and a single function as `data` | written as a row with nothing but a generated key | "no data" | none |
+| a single object whose `Symbol.toStringTag` is `Array` | treated as an array | one row | none |
+| an accessor that an object inside a row inherits (a `get` of a class, for example) | it was read by the checks | it is not called | give the value as an own field when it has to be checked and stored |
+| a row that has an own field with the name of an accessor or of a read-only property of its prototype | the field could be lost, or the call rejected with `invalid data: must be a readable value` | the own field is stored | none |
+| a row whose prototype is a `Proxy` with a throwing `ownKeys` or `getPrototypeOf` trap | the call could be rejected with `invalid data: must be a readable value` or with the text of the trap's own error | the traps are not triggered; the own fields are used | none |
+| an `ArrayBuffer` or a `SharedArrayBuffer` from another realm (`vm`, `jest`) | taken as an ordinary object | the same result as for a value of this realm: stored in a binary column, refused in any other | none |
+| `save` of several rows whose keys Jet takes as the same (`'a'` and `'a😀'`, `'æ'` and `'ae'`), when the last one has the content that was there before the call | the last row could be taken as unchanged, so an earlier one stayed | the last row stays, however the key is written | none |
+| an `opt.storage` with a semicolon in its absolute path | every function failed to open the file, and `createStorage` could not create it | the constructor throws `invalid opt.storage: must not contain a semicolon` | use a path without a semicolon |
+| a relative `opt.fdModels` | resolved at each call | resolved once, by the constructor, as `opt.storage` | give an absolute path when you change the working directory before you create the object |
+| an `opt.url` of `mdb://` without `opt.useEncryption` | the constructor threw `invalid username or password in opt.url` | accepted | none |
+| a `js` model file that is rewritten while the process runs | the first version was used until the process ended | the file is loaded again when its content has changed, as a `json` file always was. Files that the model file loads with `require` are not watched | none |
+
+What did **not** change: the names, the arguments and the results of the functions, the names and the arguments of the events, the diagnostic labels, `[]` and `[null]` as "no data", and the `ok: 0` of `del` for an item without a key.
+
 ## 用法
 
 前置條件:Windows;須先有含 `users` 資料表(欄位 `id`、`name`、`value`)之 mdb 檔,下例以 `./data.mdb` 表示(本套件所附之 `worm_def.mdb` 可複製使用);首次使用會下載外部執行檔(見 External executable 一節,可離線佈署)。實例之方法為 `select(find, option)`、`selectByPk(pk, option)`、`insert(data, option)`、`insertBulk(data, option)`、`save(data, option)`、`del(data, option)`、`delAll(find, option)`、`createStorage()`、`genModelsByTabs(fd, tabs, opt)`、`init()`,並發出 `change`、`error` 事件。
@@ -635,7 +673,7 @@ async function test() {
     let w = wo(opt)
 
 
-    //on, change於資料實際異動成功後發出, error於整批性錯誤或逐筆失敗時發出
+    //on, change於操作整批成功後發出(含0筆異動; 實際筆數看res), error於整批性錯誤或逐筆失敗時發出
     w.on('change', function(mode, data, res) {
         console.log('change', mode)
     })
@@ -890,7 +928,7 @@ async function test() {
     let w = wo(opt)
 
 
-    //on, change於資料實際異動成功後發出, error於整批性錯誤或逐筆失敗時發出
+    //on, change於操作整批成功後發出(含0筆異動; 實際筆數看res), error於整批性錯誤或逐筆失敗時發出
     w.on('change', function(mode, data, res) {
         console.log('change', mode)
     })

@@ -16,27 +16,6 @@ const LEN_BYTES_MAX = 1500000
 
 
 /**
- * 複製位元組值所指之範圍，回傳同種類而不與原值共用記憶體者
- *
- * 註: 不用slice，因Buffer之slice與原值共用記憶體，長度0之SharedArrayBuffer之slice會拋錯(V8)
- *
- * @param {Buffer|TypedArray|DataView|ArrayBuffer|SharedArrayBuffer} v 輸入位元組值
- * @returns {Buffer|TypedArray|DataView|ArrayBuffer|SharedArrayBuffer} 回傳複本
- */
-function copyBytes(v) {
-    if (Buffer.isBuffer(v)) {
-        return Buffer.from(v)
-    }
-    if (ArrayBuffer.isView(v)) {
-        return new v.constructor(Uint8Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)).buffer)
-    }
-    let r = v instanceof SharedArrayBuffer ? new SharedArrayBuffer(v.byteLength) : new ArrayBuffer(v.byteLength)
-    new Uint8Array(r).set(new Uint8Array(v))
-    return r
-}
-
-
-/**
  * 取model宣告為二進位之欄位名陣列，主鍵欄以文字或數值定位故不計入
  *
  * @param {Object} attrs 輸入model之rawAttributes
@@ -146,4 +125,4 @@ function cvReadBins(rows, bins) {
 }
 
 
-export { LEN_BYTES_MAX, copyBytes, getDeclBins, toBinary, cvRowBytes, cvReadBins }
+export { LEN_BYTES_MAX, getDeclBins, toBinary, cvRowBytes, cvReadBins }

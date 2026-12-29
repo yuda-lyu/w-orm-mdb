@@ -82,7 +82,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         for (let { fn, lines } of all()) {
             lines.forEach((ln) => {
                 if (/\bdiag\s*\(/.test(ln)) {
-                    sites.push({ fn, ln: ln.trim() })
+                    sites.push({ fn, ln: ln.trim().replace(/^let funError = \(\w+\) => /, '') }) //emitChange、emitError之診斷由evEmit之funError輸出
                 }
             })
         }
@@ -116,10 +116,10 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         let rejects = c.filter((ln) => /Promise\.reject\(/.test(ln)).map((ln) => ln.trim())
         let bad = rejects.filter((ln) => !['return Promise.reject(res)', 'return Promise.reject(e)', 'return Promise.reject(err)'].includes(ln))
         assert.deepStrictEqual(bad, [])
-        //return Promise.reject(err)只用於固定詞彙之err(ownErr(msg)), 恰2處(insert、insertBulk之預檢不合格)
-        let ownRej = c.filter((ln) => /let err = ownErr\(msg\)/.test(ln))
-        assert.strictEqual(ownRej.length, 2)
-        assert.strictEqual(rejects.filter((ln) => ln === 'return Promise.reject(err)').length, 2)
+        //return Promise.reject(err)只用於固定詞彙之err(ownErr), 恰3處(insert、insertBulk之預檢不合格, save之批次形狀不合)
+        let ownRej = c.filter((ln) => /let err = ownErr\((msg|msgRows)\)/.test(ln))
+        assert.strictEqual(ownRej.length, 3)
+        assert.strictEqual(rejects.filter((ln) => ln === 'return Promise.reject(err)').length, 3)
         //error事件之訊息與reject同源: emitError之第3引數為res、e、err(固定詞彙)或逐筆之v.err
         let ems = c.filter((ln) => /emitError\(/.test(ln) && !/function emitError/.test(ln)).map((ln) => ln.trim().match(/emitError\([^,]+, [^,]+, ([^)]+)\)/)[1])
         assert.deepStrictEqual([...new Set(ems)].sort(), ['e', 'err', 'res', 'v.err'])
@@ -132,7 +132,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         assert.strictEqual(errs.filter((ln) => /getJetErrMsg|getErrMsg/.test(ln)).length, 3, 'save之預讀、寫入, del之刪除')
         //免遮之own引數只用於emitError(字串者為已處置之文字)
         let owns = code('WOrmMdb.mjs').filter((ln) => /getErrMsg\([^,()]+, /.test(ln) && !/function getErrMsg|getJetErrMsg/.test(ln)).map((ln) => ln.trim())
-        assert.deepStrictEqual(owns, ['ee.emit(\'error\', mode, data, getErrMsg(err, isstr(err) || isOwnErr(err)))'])
+        assert.deepStrictEqual(owns, ['evEmit(ee, \'error\', [mode, data, getErrMsg(err, isstr(err) || isOwnErr(err))], { funError })'])
     })
 
     it('固定詞彙之登記: src之new Error(…)只用於Jet引擎之錯誤文字(外來值, 未登記而經diag.err)與建構期之拋錯; 其餘本套件之訊息皆經ownErr', function() {
@@ -153,6 +153,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         /* eslint-disable no-template-curly-in-string */ //預期值為原始碼之字面文字
         assert.deepStrictEqual(hits.sort(), [
             'WOrmMdb.mjs: new Error(\'invalid opt: must be a readable value\'',
+            'WOrmMdb.mjs: new Error(\'invalid opt.storage: must not contain a semicolon\'',
             'WOrmMdb.mjs: new Error(`${msg}, opt.url[${maskDiagUrl(opt.url, { schemes: SCHEMES }',
             'WOrmMdb.mjs: new Error(`invalid opt.${curName}: must be a readable value`',
             'WOrmMdb.mjs: new Error(`invalid opt.pk: ${whyPk}`',
@@ -167,7 +168,8 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
 
     it('外來值之其他站點: initAdodb之sequelize建立或關閉失敗皆經diag.err, normFind之cvOrmFind錯誤以markOwnErr登記; snap之複製失敗(A3)不轉出外來文字而改固定詞彙(rejectIn), 不再經diag.err', function() {
         let c = code('WOrmMdb.mjs').map((ln) => ln.trim())
-        assert.strictEqual(c.filter((ln) => ln === 'return rejectIn(mode, ownUnreadable(\'data\'))').length, 2, 'snap之複製失敗與判無效分支內之可讀性探針(第557項P4): 皆固定詞彙invalid data: must be a readable value')
+        assert.strictEqual(c.filter((ln) => ln === 'return rejectIn(mode, ownUnreadable(\'data\'))').length, 1, 'snap之複製失敗: 固定詞彙invalid data: must be a readable value')
+        assert.strictEqual(c.filter((ln) => ln === 'throw ownUnreadable(\'data\')').length, 1, 'snapData判為無數據後之可讀性探針(第557項P4): 由snap之catch轉為同一訊息')
         assert.ok(!c.includes('return Promise.reject(diag.err(err))'), 'snap之複製失敗不再轉出外來文字')
         assert.ok(c.includes('err = isstr(e) ? e : getErrMsg(e)'), 'initAdodb之initSequelize失敗: 字串為匯入失敗之訊息(載入失敗之原因已由getErrMsg遮罩), 其餘經getErrMsg遮罩')
         assert.ok(c.includes('throw diag.err(e)'), 'initAdodb之close')

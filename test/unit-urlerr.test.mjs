@@ -56,14 +56,14 @@ const CASES = [
     ['S2', 'Zsch9secret://h', false, 'dialect[***] is not mdb, opt.url[***]'],
     ['S2', 'postgresql://Zuser9:Zpw7@Zhost9', false, 'dialect[***] is not mdb, opt.url[***]'],
 
-    //S3 invalid username or password in opt.url: 帳密段不是兩段(無@之標準形式、多於兩段、僅一段、空、帳號為電郵含@而其後夾帶數字)
-    ['S3', 'mdb://Zonly7', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
-    ['S3', 'mdb://Za9:Zb9:Zc9', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
-    ['S3', 'mdb://Za9:Zb9:Zc9@db.local', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
-    ['S3', 'mdb://Zuserpw7@db.local:1433', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
-    ['S3', 'mdb://', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
-    ['S3', 'mdb://Zalice@Zcorp.com:12345', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
-    ['S3', 'mdb://Za9:Zb9:Zc9@Ztail9', false, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    //S3 invalid username or password in opt.url: 加密而帳密段不是兩段(無@之標準形式、多於兩段、僅一段、空、帳號為電郵含@而其後夾帶數字)
+    ['S3', 'mdb://Zonly7', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://Za9:Zb9:Zc9', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://Za9:Zb9:Zc9@db.local', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://Zuserpw7@db.local:1433', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://Zalice@Zcorp.com:12345', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
+    ['S3', 'mdb://Za9:Zb9:Zc9@Ztail9', true, 'invalid username or password in opt.url, opt.url[mdb://***]'],
 
     //S4 invalid username in opt.url: useEncryption且帳號為空(密碼含@時其後半不得回顯)
     ['S4', `mdb://:${PW}`, true, 'invalid username in opt.url, opt.url[mdb://***]'],

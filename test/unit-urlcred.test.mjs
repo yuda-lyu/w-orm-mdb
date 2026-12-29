@@ -10,6 +10,7 @@ import { mkStubInst, DataTypes } from './tools/stubInst.mjs'
 //  U1 opt.useEncryption為true時帳號與密碼各自以百分比解碼後使用; 加密檔之密碼為<帳號>:<密碼>之解碼後形式, 不同之帳密不得開啟同一檔
 //  U2 無法解碼、解碼後含NUL或孤立代理、解碼後之資料庫密碼含;或首尾為空白或以引號起首或結尾或含空白類以外之控制字元者, 建構時拋出invalid username or password in opt.url, 不回顯值
 //  U3 網址之://之後另有未編碼之@或://者, 於opt.useEncryption時建構即拋出同一訊息; 未加密者不使用帳密, 不解碼不檢核
+//  U5 未加密者不解析帳密段: 沒有帳密、只有其一、段數不符者皆可建構; 加密者照舊必須有帳號與密碼
 //  U4 網址內所寫者與解碼後者兩種形式皆於對外錯誤遮罩
 
 
@@ -88,6 +89,19 @@ describe('unit-urlcred', function() {
     it('U3 未加密者不解碼不檢核', function() {
         for (let url of ['mdb://username:p%zz', 'mdb://u%:p%00', 'mdb://:', 'mdb://username:p@w', 'mdb://username:password@host', 'mdb://username:p://w']) {
             assert.doesNotThrow(() => mk(url, { useEncryption: false }), url)
+        }
+    })
+
+    it('U5 未加密者之帳密段不論形式皆可建構; 加密而帳密段不是帳號:密碼者仍拋出', function() {
+        for (let url of ['mdb://', 'mdb://:', 'mdb://a', 'mdb://a:', 'mdb://:b', 'mdb://a:b', 'mdb://a:b:c', 'mdb://a:b:c@h', 'mdb://@', 'mdb://a@h:1']) {
+            assert.doesNotThrow(() => mk(url, { useEncryption: false }), url)
+        }
+        for (let url of ['mdb://', 'mdb://a', 'mdb://a:b:c']) {
+            assert.throws(() => mk(url), { message: 'invalid username or password in opt.url, opt.url[mdb://***]' }, url)
+        }
+        assert.throws(() => mk('mdb://:'), { message: 'invalid username in opt.url, opt.url[mdb://***]' })
+        for (let useEncryption of [false, true]) { //只有方言名而沒有://者, 不論是否加密皆拒絕
+            assert.throws(() => mk('mdb', { useEncryption }), { message: /^invalid username or password in opt\.url/ })
         }
     })
 

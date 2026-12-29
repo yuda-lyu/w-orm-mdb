@@ -35,7 +35,7 @@
 
 ### R-DATE-04 檢查之值即使用之值
 
-- 預檢通過之 Date 就地換成 `new Date(Date.prototype.getTime.call(v))` 之一般 Date(資料已是 `cloneDeep` 複本);`escVal` 與 `dateRange.mjs` 一律以 `Date.prototype` 之方法取值,不讀實例或子類別覆寫之方法。審計 `tmp/run01/d8-escval-subclass.mjs`:若 `escVal` 讀實例方法,覆寫 `getFullYear` 之子類別可使預檢通過(真實 2026)而序列化為 `#50-06-15 …#`(被改年)。
+- 預檢通過之 Date 就地換成 `new Date(Date.prototype.getTime.call(v))` 之一般 Date(資料已是呼叫當下之複本);`escVal` 與 `dateRange.mjs` 一律以 `Date.prototype` 之方法取值,不讀實例或子類別覆寫之方法。審計 `tmp/run01/d8-escval-subclass.mjs`:若 `escVal` 讀實例方法,覆寫 `getFullYear` 之子類別可使預檢通過(真實 2026)而序列化為 `#50-06-15 …#`(被改年)。
 
 ### R-DATE-05 值型別處置(D2 的 M1 + O1)
 
@@ -111,8 +111,8 @@
 ### R-WF-00 單一擁有者與站點全集
 
 - 判定單一擁有者:wsemi 之 `chkOrmStr`(單一字串)與 `chkOrmData`(資料走訪),`package.json` 下限 `wsemi ^1.9.24`。本套件不得另寫孤立代理判定(原 `pk.mjs` 之 `isUnstorable` 正規式已刪)。
-- 站點(全集):①建構設定:`db`、`cl`、`url`、`storage`、`fdModels` 經 w-orm-reladb 之 `getLoc`(R-STOREOPT-01),`pk` 為 `chkOrmStr(opt.pk, { nul: false })`,另有解碼後之帳號與密碼(R-URLCRED-01;皆在 `WOrmMdb.mjs`);②`pk.mjs` 之 `chkPkWf`(拆包裝後 `chkOrmStr`,預設檢 NUL)與 `normPk` 之字串分支(結果 `{kind:'cannot', why}`);③`chkWf` 內 `chkOrmData(攤平後之列, { root: 'data[k]' })`;④`getCmd.mjs` 之 `escVal`、`escId` 最後防線 `chkOrmStr(s, { nul: false })`。
-- 盤點(行號會漂移,以指令為準):`rg -n "chkOrmStr\(" src/` → `WOrmMdb.mjs` 3、`pk.mjs` 2、`getCmd.mjs` 2;`rg -n "chkOrmData\(" src/` → 1;`rg -n "chkWf\(" src/WOrmMdb.mjs` → 5(定義 + insert、insertBulk、save、del);`rg -n "isUnstorable|showPk|isWellFormed" src/` → 0;四個寫入函數內 `rg -c "cloneDeep\(" ` → 0(複製與攤平只在 `snap`)。以上由 `test/unit-wellformed.test.mjs` 末組掃描。
+- 站點(全集):①建構設定:`db`、`cl`、`url`、`storage`、`fdModels` 經 w-orm-reladb 之 `getLoc`(R-STOREOPT-01),`pk` 為 `chkOrmStr(opt.pk, { nul: false })`,另有解碼後之帳號與密碼(R-URLCRED-01;皆在 `WOrmMdb.mjs`);②`pk.mjs` 之 `chkPkWf`(拆包裝後 `chkOrmStr`,預設檢 NUL)與 `normPk` 之字串分支(結果 `{kind:'cannot', why}`);③`chkWf` 內 `chkOrmData(攤平後之列, { root: 'data[k]' })`(其繼承之存取器已遮蔽,R-OWNDATA-01);④`getCmd.mjs` 之 `escVal`、`escId` 最後防線 `chkOrmStr(s, { nul: false })`。
+- 盤點(行號會漂移,以指令為準):`rg -n "chkOrmStr\(" src/` → `WOrmMdb.mjs` 3、`pk.mjs` 2、`getCmd.mjs` 2;`rg -n "chkOrmData\(" src/` → 1;`rg -n "chkWf\(" src/WOrmMdb.mjs` → 5(定義 + insert、insertBulk、save、del);`rg -n "isUnstorable|showPk|isWellFormed" src/` → 0;四個寫入函數內不複製(複製與攤平只在 `snapData`)。以上由 `test/unit-wellformed.test.mjs` 末組掃描。
 - 與 R-PK 之關係:R-PK-02 之 `cannot`(不可能存在)改為兩種——良構性(含 NUL、孤立代理)附 `why`(固定原因詞彙),長度上限(>255 字元,Jet 專屬)無 `why`。**不得改回 `invalid`**:`procPk` 對 `invalid` 在 `autoGenPk:true` 時補自動產生之主鍵,孤立代理主鍵會被 UUID 取代而「成功寫入」(reladb 1f 之陷阱);本套件 `normPk` 一向回 `cannot`,故不踩,但仍以 `chkWf` 先行檢出並由專測釘住。
 
 ### R-WF-01 規則(dspec〈一之三〉9.)
@@ -141,16 +141,16 @@
 
 ### R-WF-03 時序
 
-`snap`(呼叫當下複製為列陣列,無資料者為空陣列)→ 讀取全部選項 → 無資料者回空結果 → `chkWf`(主鍵、資料)→ 初始化(`initAdodb`,匯入 model)→ `si.err` → `procPk`(型別正規化、補值)→ `chkDates`(R-DATE)→ 寫入。`selectByPk` 之不良構檢核在初始化前。`insert`/`insertBulk` 之預檢拋錯(存取器拋錯)同樣經 `emitError` + reject。
+`snapData`、`snapOpt`(呼叫當下複製為列陣列,無資料者為空陣列,並讀取選項)→ 選項不可讀者拒絕 → 無資料者回空結果 → `chkRows`(各元素為物件,R-ROWSHAPE-01;`del` 不經此)→ `chkWf`(主鍵、資料)→ 初始化(`initAdodb`,匯入 model)→ `si.err` → `procPk`(型別正規化、補值)→ `chkDates`(R-DATE)→ 寫入。`selectByPk` 之不良構檢核在初始化前。`insert`/`insertBulk` 之預檢拋錯(存取器拋錯)同樣經 `emitError` + reject。
 
 ### R-WF-04 檢查之值即使用之值(TOCTOU 核對;比照 postgresql 1e、reladb 1f)
 
-1. **呼叫當下複製**:`useStable:true`(預設)時各函數經 `pmQueue`,其於執行前 `delay`,若於函數內才 `cloneDeep`,呼叫端於呼叫後立即改動原數據(重用同一陣列)會改變實際檢核與寫入之值(HEAD 即有,`toctou:*:mutate-after-call` 暴露)。`insert`/`insertBulk`/`save`/`del` 之複製移到註冊處 `snap`(`useStable` 兩種模式皆經 `snap`),函數內不再複製;複製拋錯(存取器拋錯)為 rejected promise、不發 `error` 事件(同複製移動前)。
-2. **各列於呼叫當下攤平為純資料**(`flatRow`,外審 sol 補格後取代原「主鍵 pin + 獨立檢核複本」):`cloneDeep` 只解開**自有**存取器、保留原型,繼承之存取器與共用原型仍是活的——檢核後、使用前(`omit`/`pick`/`normDates`/`pickCols`/`getUpdate`/佇列等待期間)再讀即可能得到不同值(實證:存取器副作用把同列主鍵改成另一個良構鍵而更新/刪到他列;主鍵存取器第一次回 `undefined` 其後回有效鍵;呼叫後改動共用原型;前一呼叫之 change 事件改動後一呼叫之共用原型)。故 `snap` 以**索引迴圈**把外層批次逐列 `cloneDeep` 成普通陣列(不用輸入陣列或其子類別自帶之 `map`/`Symbol.species` 與建構函數,外審 sol 第2輪 [03]:自訂 species 令整批靜默變零筆;逐列各自複製,同一物件出現兩次者不共用參照,否則第一次定為唯讀之主鍵令第二次補值拋錯),並對每個非純物件之列〔原型非 `Object.prototype`/`null`;陣列僅原型非 `Array.prototype` 者;內建容器 Map/Set/Date/RegExp/Error 等與自訂 `Symbol.toStringTag` 之物件**亦攤平**(sol 第3輪 [01]:不攤平則其子類別之主鍵存取器仍被重讀),並以 `Symbol` 鍵 `KEY_CONT`(不可列舉)把複製後之原物件附在攤平列上,`chkWf` 另以 `chkOrmData` 走訪之,令容器內容(Map 項目、Set 元素)仍被檢核(sol 第2輪 [06]);**既有〔無資料〕判定(非物件、空物件、空陣列、只有無關 getter 之物件)以 cloneDeep 後之原輸入為準而先於攤平**(sol 第3輪 [05]),單一 Map/Set 輸入仍視為無資料;陣列內只有一個物件而無自有欄位者仍為一列(`rulebook_io.md` 之 R-ROWFORM-01)〕**只取自有可列舉之屬性**(`Object.keys`;`rulebook_io.md` 之 R-ROWFORM-01):自有存取器已由外層 cloneDeep 讀取一次而成為資料屬性,直接採用;繼承之屬性、原型鏈上之存取器與自有不可列舉之屬性不取、不讀取,故原型之內容不影響檢核與寫入;無自有主鍵欄之列一律補值為 `undefined` 之主鍵欄(`rulebook_pk.md` 之 R-PKOWN-01)。以 `defineProperty` 定義為自有資料屬性(避 `__proto__`)。**主鍵於檢核/正規化後定為唯讀**(`lockPk`,sol 第3輪 [03]):寫入語句產生過程會呼叫使用者程式碼(自訂 `toString` 等),其副作用若改動同批另一列之主鍵,後續預讀/更新/刪除會用到不同的鍵;唯讀後此類賦值於嚴格模式拋錯,整批性失敗(產生寫入語句階段尚未寫入任何一筆),以 `defineProperty` 定義為自有資料屬性(避 `__proto__`)。其後檢核、預讀、更新、事件一律讀此純資料列,不再有存取器或原型鏈讀取。純物件之列(cloneDeep 後自有存取器已成資料屬性)原樣。1.0.124 以前另取繼承之可列舉屬性與原型鏈上之存取器(README 之破壞性變更載明)。
+1. **呼叫當下複製**:`useStable:true`(預設)時各函數經 `pmQueue`,其於執行前 `delay`,若於函數內才 `cloneDeep`,呼叫端於呼叫後立即改動原數據(重用同一陣列)會改變實際檢核與寫入之值(HEAD 即有,`toctou:*:mutate-after-call` 暴露)。`insert`/`insertBulk`/`save`/`del` 之複製移到註冊處(現為 `snapData`)(`useStable` 兩種模式皆經 `snap`),函數內不再複製;複製拋錯者依 R-READABLE 之 A3 拒絕。`find`、`selectByPk` 之主鍵與 `option` 自 2026-12-29 起亦於呼叫當下取快照(R-CALLSNAP-01)。
+2. **各列於呼叫當下攤平為純資料**(`flatRow`):複本若保留原型,繼承之存取器與共用原型仍是活的,檢核後、使用前再讀即可能得到不同值(例:存取器之副作用把同列主鍵改成另一個良構鍵而更新或刪除他列;呼叫後改動共用原型)。故 `snapData` 先以 `copyRows`(`src/copyRows.mjs`,逐列各自深層複製並遮蔽繼承之存取器,R-OWNDATA-01)取複本,再把每一列攤平為只含自有可列舉資料屬性之一般物件;原型為 `Object.prototype` 或 `null` 者已是純資料,不另建物件(其自有之 `Symbol` 鍵因此隨 `change` 事件之數據送出;類別實例之列攤平後只有字串鍵)。不是物件之元素不攤平,交由 `chkRows` 拒絕或 `del` 逐筆處置(R-ROWSHAPE-01)。(2026-12-29 改寫:原以 `cloneDeep` 複製、以 `Symbol` 鍵附上內建容器之原物件供檢核;內建容器自此不是列,該附帶已移除。)
 3. **`opt` 於建構時讀一次**:建構開始即把呼叫端之 `opt` 複製為內部設定(全部可列舉屬性〔`for in`〕與本套件讀取之選項名稱〔不論可列舉與否,保留 HEAD 一般屬性存取讀得到之行為,如類別 getter、`defineProperty` 定義之不可列舉選項,sol 第2輪 [05]〕,每個名稱只讀一次,以 `defineProperty` 定義:鍵名為 `__proto__` 時不改動原型,sol 第2輪 [01];非物件之 `opt` 依 R-STOREOPT-01 拒絕),預設、檢核、解析與所有操作只用此複本(外審 sol [04]:`cl` 存取器於檢核後回傳不同值,送出含孤立代理之識別字);預設值不再寫回呼叫端之 `opt`(破壞性,README 載明)。`escId` 另有最後防線(`invalid identifier: …`)。
 4. **最後防線**:`escVal`(字串進入 SQL 文字之唯一出口)再檢一次孤立代理(`invalid data: string contains lone surrogate`,無路徑),涵蓋存取器於檢核後才回傳孤立代理、自訂 `toString` 之輸出、`String(v)` 型別轉換等 `chkOrmData` 看不到之來源;`insert`/`insertBulk` 之 SQL 於 `jet.run` 前全數產出,故拋錯時不寫任何一筆。
 5. **事件共享參照**:本套件所有事件皆在結果定案、寫入完成之後發出(`save` 之逐筆事件亦然),回呼改動事件所帶之 `data`(攤平後之複本)無從影響其後各筆之寫入;而回呼改動**呼叫端原物件所共用之原型**對其後已呼叫之呼叫亦無影響(各列已於呼叫當下攤平,專測〈前一個呼叫之 change 事件改動後一個已呼叫之共用原型〉)。無需如 postgresql 般交快照。
-   巢狀值(列內之巢狀類別實例)仍保留原型、`Map` 之物件鍵為共用參照(`cloneDeep` 不複製鍵),呼叫端於呼叫後改動它們不在保證範圍(LWF10);其流入 SQL 文字之字串仍受最後防線把關。
+   巢狀值(列內之巢狀類別實例)為複本而保留原型,其繼承之存取器已遮蔽;`Map` 之物件鍵為共用參照(複製時不複製鍵),呼叫端於呼叫後改動它們不在保證範圍(LWF10);其流入 SQL 文字之字串仍受最後防線把關。
 6. Date 子類別/包裝物件之處理見 R-DATE-04。
 
 ### R-WF-05 訊息詞彙(固定、不回顯值;路徑之索引為批次索引,主鍵欄名跟隨 `opt.pk`)
@@ -170,8 +170,8 @@
 | LWF7 | 全數不合格免初始化使 model 設定錯誤不被發現(R-WF-02);非純物件之列多一次攤平 |
 | LWF8 | 已解(2026-12-27,R-STOREOPT-01):`opt.fdModels` 含孤立代理者於建構時拒絕 |
 | LWF9 | 繼承之屬性、類別之存取器與方法不作為欄位值(R-ROWFORM-01);呼叫端以類別包裝列而值在原型上者,須先複製為自有屬性 |
-| LWF11 | 檢核期間(`chkOrmData` 走訪巢狀存取器、`cloneDeep` 讀取自有存取器)會執行使用者程式碼;其副作用若在**檢核期間**改動該列自身之主鍵(尚未唯讀;各列各自複製,不及於同批另一列),改動後之值即成為該列檢核與使用之值(前後一致,屬使用者自改輸入),不屬「檢查後再改」;主鍵一旦正規化即唯讀(`lockPk`) |
-| LWF10 | 列內**巢狀**之類別實例(保留原型)與 `Map` 之物件鍵(`cloneDeep` 不複製)為共用參照,呼叫端於呼叫後改動它們不在保證範圍;其流入 SQL 文字之字串由最後防線把關 |
+| LWF11 | 複製期間讀取自有存取器會執行使用者程式碼(各讀一次;檢核期間不再執行,R-OWNDATA-01);其副作用若改動該列自身尚未讀取之欄位,改動後之值即成為該列檢核與使用之值(前後一致,屬使用者自改輸入),不屬「檢查後再改」;主鍵一旦正規化即唯讀(`lockPk`) |
+| LWF10 | 列內 `Map` 之物件鍵與帶自訂型別標籤(`Symbol.toStringTag`)之巢狀物件(複製時原樣交回)為共用參照,呼叫端於呼叫後改動它們不在保證範圍;其流入 SQL 文字之字串由最後防線把關 |
 
 ### R-WF-07 破壞性變更紀錄(2026-10-21,第 66 項批 2;相對 1.0.39,版號由發布流程決定;「原行為」取自 HEAD 實跑 `tmp/head-probe.mjs`)
 
@@ -210,8 +210,9 @@
 - model 檔存在而載入失敗(語法錯誤、定義函數拋錯、非合法 JSON、讀不到、同名者為資料夾):`can not import model: <cl>, failed to load <cl>.<type>: <原因>`,不叫呼叫端產生已存在之檔;原因為外來文字,遮罩憑證後附上,取不到者為 `unknown error`。
 - model 載入成功而有欄名與 `opt.pk` 只差大小寫者另行拒絕,見 `rulebook_pk.md` 之 R-PKNAME-01。
 - 各函數之 reject、`error` 事件與 `init()` 回傳之 `err` 為同一文字。以 `getImportErr`(`src/queryMemory.mjs`)單一產生。
+- 同一行程內改寫 model 檔者,其後之操作用新定義,js 與 json 相同;由 w-orm-reladb(1.1.109 起)之 `requireModel.js` 依內容判斷,本套件不自存 model。
 
 ### R-MODELNAME-02 盤點與測試
 
 - 盤點:`rg -n "writeFileSync|renameSync|unlinkSync" src/` → 只可命中 `jet.mjs`(Jet 中介檔);`rg -n "importModels" src/` → 只可命中 `queryMemory.mjs`,且引自 `w-orm-reladb/src/importModels.mjs`;取 model 者只有 `getMd` 與 `initSequelize` 之欄名檢核兩處,皆只取自有屬性。
-- 測試:`unit-importmodels-name`(S1 無效名稱 15 種 × js/json、S2 有效名稱照常且檔不變、S3 `__proto__`、S4 經七函數、S5 `constructor`、S6 兩種失敗訊息經全部公開函數、S7 欄名與主鍵只差大小寫)、`unit-pkvariant`〈opt.pk 欄於 model 未標主鍵時…〉。S1～S3 與平台無關,S4、S5 僅 Windows。
+- 測試:`unit-importmodels-name`(S1 無效名稱 15 種 × js/json、S2 有效名稱照常且檔不變、S3 `__proto__`、S4 經七函數、S5 `constructor`、S6 兩種失敗訊息經全部公開函數、S7 欄名與主鍵只差大小寫、S8 改寫 model 檔後用新定義)、`unit-pkvariant`〈opt.pk 欄於 model 未標主鍵時…〉。S1～S3 與平台無關,S4 以下僅 Windows。

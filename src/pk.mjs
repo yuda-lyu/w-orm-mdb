@@ -2,6 +2,7 @@ import get from 'lodash-es/get.js'
 import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
+import { RANGES_IGN } from './jetIgn.mjs'
 
 
 //主鍵之型別判定、正規化與等值判定之輔助
@@ -179,19 +180,29 @@ function kFast(v) {
 }
 
 
+//RE_IGN, Jet比較時忽略之字元, 含代理碼元(即增補平面字元)
+const RE_IGN = new RegExp(`[${RANGES_IGN.map((v) => v.map((c) => `\\u${c.toString(16).padStart(4, '0')}`).join('-')).join('')}\\ud800-\\udfff]`, 'g')
+
+
+//CS_EXP, Jet視同兩個字母之連字(大小寫轉換後之小寫形)
+const CS_EXP = { æ: 'ae', œ: 'oe', þ: 'th', ǽ: 'áé', ǣ: 'āē' }
+
+
 /**
- * 寬鬆鍵: 去寬度與相容字形之別(NFKC)、尾端半形空白、大小寫與平片假名之別
+ * 寬鬆鍵: 去Jet比較時忽略之字元(含增補平面字元)、寬度與相容字形之別(NFKC)、尾端半形空白、大小寫、連字與平片假名之別
  *
- * 註: 只用以縮小詢問Jet之範圍(多筆insert核對同批內之變體), 會多判亦會少判, 不得據以認定主鍵相等
+ * 註: 只用以縮小詢問Jet之範圍(多筆insert核對同批內之變體)與安排同批內同一主鍵之先後, 會多判亦會少判, 不得據以認定主鍵相等
+ * 註: 涵蓋範圍依真實之Jet量得(見sgud/rule/rulebook_pk.md之R-PKLOOSE-01); 不涵蓋者: 長音與疊字符號(依前一字而定)、以組合附標書寫之部分字母、
+ * 該引擎以同一權重排序之不同中文字與諺文音節、小型大寫字母、圈號數字等
  * 註: 先轉大寫再轉小寫, 令ß與ss、ς與σ歸於同一鍵
  *
  * @param {String|Number} v 輸入主鍵值
  * @returns {String} 回傳寬鬆鍵字串
  */
 function kLoose(v) {
-    return String(v).normalize('NFKC').replace(/ +$/, '').toUpperCase().toLowerCase().replace(/[\u30a1-\u30f6]/g, (c) => {
-        return String.fromCharCode(c.charCodeAt(0) - 0x60)
-    })
+    return String(v).replace(RE_IGN, '').normalize('NFKC').replace(/ +$/, '').toUpperCase().toLowerCase()
+        .replace(/[æœþǽǣ]/g, (c) => CS_EXP[c])
+        .replace(/[\u30a1-\u30f6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
 }
 
 

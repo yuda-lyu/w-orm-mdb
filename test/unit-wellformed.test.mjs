@@ -676,13 +676,11 @@ if (isWindows()) {
                 assert.strict.doesNotThrow(() => wo(null), 'null同undefined為未給')
             })
 
-            //註(R-PKOWN-01): 主鍵為原型鏈上之類別getter, 不論其值皆視為未帶, 存取器不被讀取
-            it('陣列之子類別作為列: 主鍵(類別getter)視為未帶而不採用, 存取器不被讀取', async function() {
+            it('批次內為陣列之子類別者不是一列(R-ROWSHAPE-01): 整批拒絕, 其類別getter不被讀取', async function() {
                 for (let first of [undefined, 'first']) {
                     let { w } = freshWo(ctx, { autoGenPk: false })
                     await w.insertBulk([mk('first'), mk('keep')])
                     let n = 0
-                    //cloneDeep只複製陣列索引並以子類別建構, 故主鍵與name以類別getter提供(原型鏈上之存取器)
                     class Row extends Array {
                         get id() {
                             n++
@@ -698,10 +696,10 @@ if (isWindows()) {
                     let r = new Row()
                     r.push('slot')
                     let rs = await w.save([r]).catch((e) => e)
-                    assert.strict.strictEqual(msgOf(rs), 'invalid data[0].id, autoGenPk is false', `first=${first}`)
+                    assert.strict.strictEqual(msgOf(rs), 'invalid data[0]: must be an object', `first=${first}`)
                     let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
                     assert.strict.strictEqual(rows.keep, 'n', 'keep不得被更新')
-                    assert.strict.strictEqual(rows.first, 'n', 'first不得被更新(繼承之主鍵視為未帶)')
+                    assert.strict.strictEqual(rows.first, 'n', 'first不得被更新')
                     assert.strict.strictEqual(n, 0, '存取器不被讀取')
                 }
             })
@@ -754,14 +752,14 @@ if (isWindows()) {
                 }
             })
 
-            it('內建容器作為列(Map、Set): 不攤平, 其內容仍被檢核; 單一Map/Set輸入仍視為無資料(同修改前)', async function() {
+            it('內建容器(Map、Set)不是一列(R-ROWSHAPE-01): 於陣列內者整批拒絕; 單一Map/Set輸入視為無資料', async function() {
                 for (let mkc of [(h) => new Map([[h, 'v']]), (h) => new Map([['k', h]]), (h) => new Set([h])]) {
                     let { w } = freshWo(ctx, {})
                     let c = mkc(H)
                     c.id = 'ok1'
                     c.name = 'n'
                     let rej = await w.insertBulk([c]).catch((e) => e)
-                    assert.strict.ok(/^invalid data: string contains lone surrogate at \[data\[0\]/.test(msgOf(rej)), msgOf(rej))
+                    assert.strict.strictEqual(msgOf(rej), 'invalid data[0]: must be an object')
                     assert.strict.deepStrictEqual(await ids(w), [])
                 }
                 let { w } = freshWo(ctx, {})
@@ -798,7 +796,7 @@ if (isWindows()) {
 
             //第3輪(sol)補格
 
-            it('內建容器之子類別與自訂Symbol.toStringTag之列: 主鍵(類別getter)視為未帶(R-PKOWN-01), 容器內容仍被檢核', async function() {
+            it('自訂Symbol.toStringTag之列: 主鍵(類別getter)視為未帶(R-PKOWN-01); 內建容器之子類別不是一列(R-ROWSHAPE-01)', async function() {
                 class MapRow extends Map {
                     constructor(first) {
                         super()
@@ -846,19 +844,16 @@ if (isWindows()) {
                         //第569項(R-PKOWN-01): 主鍵為原型鏈上之類別getter, 視為未帶: save於autoGenPk為false整批reject, del該筆ok為0, 皆不更新或刪除wanted(原以第一次所讀之wanted更新或刪除)
                         assert.strict.strictEqual(rows.wanted, 'before', `${Cls.name} ${api}: 繼承之主鍵視為未帶, wanted不得被更新或刪除`)
                         if (api === 'save') {
-                            assert.strict.strictEqual(msgOf(r), 'invalid data[0].id, autoGenPk is false', `${Cls.name} save`)
+                            assert.strict.strictEqual(msgOf(r), Cls === MapRow ? 'invalid data[0]: must be an object' : 'invalid data[0].id, autoGenPk is false', `${Cls.name} save`)
                         }
                         else {
                             assert.strict.deepStrictEqual(r, [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid data[0].id' }], `${Cls.name} del`)
                         }
                     }
                 }
-                //容器內容(Map之項目)仍被檢核
                 let { w } = freshWo(ctx, {})
-                let m = new MapRow('x1')
-                m.set('k', H)
-                let rej = await w.insert([m]).catch((e) => e)
-                assert.strict.ok(/^invalid data: string contains lone surrogate at \[data\[0\]/.test(msgOf(rej)), msgOf(rej))
+                let rej = await w.insert([new MapRow('x1')]).catch((e) => e)
+                assert.strict.strictEqual(msgOf(rej), 'invalid data[0]: must be an object')
                 assert.strict.deepStrictEqual(await ids(w), [])
             })
 
@@ -1072,7 +1067,7 @@ describe('WOrmMdb wellformed 單一出處與接線站點掃描(R-WF-00)', functi
         let g = readSrc('getCmd.mjs')
         //WOrmMdb.mjs: 建構之pk 1處chkOrmStr、chkWf內1處chkOrmData
         assert.strict.strictEqual(count(w, /\bchkOrmStr\(/g), 3, 'WOrmMdb.mjs之chkOrmStr呼叫(建構之pk、解碼後之帳號與密碼; 決定儲存位置之五鍵經w-orm-reladb之getLoc)')
-        assert.strict.strictEqual(count(w, /\bchkOrmData\(/g), 2, 'WOrmMdb.mjs之chkOrmData呼叫(chkWf內對攤平列與附帶之容器原物件各一)')
+        assert.strict.strictEqual(count(w, /\bchkOrmData\(/g), 1, 'WOrmMdb.mjs之chkOrmData呼叫(chkWf內對攤平列)')
         assert.strict.strictEqual(count(p, /\bchkOrmStr\(/g), 2, 'pk.mjs之chkOrmStr呼叫(chkPkWf與normPk)')
         assert.strict.strictEqual(count(g, /\bchkOrmStr\(/g), 2, 'getCmd.mjs之chkOrmStr呼叫(escVal與escId最後防線)')
         for (let [fn, s] of [['WOrmMdb.mjs', w], ['pk.mjs', p], ['getCmd.mjs', g]]) {
@@ -1093,7 +1088,7 @@ describe('WOrmMdb wellformed 單一出處與接線站點掃描(R-WF-00)', functi
             assert.strict.strictEqual(count(body, /cloneDeep\(/g), 0, `${fn}內不得再cloneDeep`)
             assert.strict.strictEqual(count(body, /\bchkWf\(/g), 1, `${fn}須呼叫chkWf一次`)
         }
-        assert.strict.strictEqual(count(w, /\bsnap\(/g), 8, 'useStable四個 + 非useStable四個(snap本身以let snap = (fn) =>定義)')
+        assert.strict.strictEqual(count(w, /\bsnap\(/g), 7, '七個公開函數各一(snap本身以let snap = (mode, snapArg, fn) =>定義)')
     })
 
     it('錯誤訊息不以主鍵值組成: 不得再有[${showPk(…)}]或[${…pk}]形式之回顯', function() { // eslint-disable-line no-template-curly-in-string

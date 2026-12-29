@@ -17,6 +17,8 @@ import { badVals, badOpts, locNames, runCode, rootOf } from './tools/storeOptCas
 //  規則8 file:開頭之storage於本套件為一般路徑, 照套規則6、7
 //  規則9 genModelsByTabs之fd同opt.fdModels, 訊息以invalid fd: 開頭, 未給者為./models, 不寫任何檔
 //  規則10 其餘鍵給了而型別不符者仍忽略並用預設
+//  規則11 storage、fdModels於建構時解析為絕對路徑: 其後改變工作目錄不影響所用之檔案與資料夾
+//  規則12 storage解析成絕對路徑後含分號者拋must not contain a semicolon; 其他字元於真Jet可建檔與重新開啟
 //會取預設(相對路徑)之案皆於子行程內執行, 其工作目錄為自建之空夾
 describe('unit-storeopt', function() {
     let root = rootOf('storeopt')
@@ -335,6 +337,62 @@ describe('unit-storeopt', function() {
         it('有效之fd: 其後之tabs與opt照所給者採用(type為json者只寫出json檔)', function() {
             assert.deepEqual(bad.fdJson, [null, [path.join('in', 'fd'), path.join('in', 'fd', 't.json')]])
         })
+    })
+
+    it('規則12 storage含分號者建構時拋出, 不建出任何項目; 工作目錄含分號而storage為相對路徑者亦同; fdModels不套', function() {
+        let msg = 'invalid opt.storage: must not contain a semicolon'
+        for (let storage of ['./a;b.mdb', './a;b/k.mdb', ';', 'a.mdb;Mode=Read', path.join(root, 'a;b.mdb')]) {
+            assert.throws(() => WOrmMdb({ ...loc, storage }), { message: msg }, storage)
+        }
+        assert.doesNotThrow(() => WOrmMdb({ ...loc, storage: './a；b.mdb', fdModels: './a;b' }))
+        let d = path.join(root, 'semi;colon')
+        fs.mkdirSync(d)
+        let r = runCode(src, d, `
+            r = []
+            for (let storage of ['./s.mdb', undefined, ${JSON.stringify(path.join(root, 'ok.mdb'))}]) {
+                try {
+                    WOrm({ url: 'mdb://:', storage })
+                    r.push(null)
+                }
+                catch (err) {
+                    r.push(err.message)
+                }
+            }
+            r.push((await import('fs')).readdirSync('.'))`)
+        assert.deepEqual(r, [msg, msg, null, []])
+    })
+
+    it('規則12 真Jet: 路徑含其他字元者可建檔, 重新開啟後可寫入與讀回, 檔案位於所指之處(只限Windows)', async function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        this.timeout(120000)
+        let jetOpen = (await importSrc('jet.mjs')).default
+        for (let [i, seg] of ['a\'b', '\'ab\'', 'a=b', '{ab', 'ab}', '{ab}', ' ab', 'a b', 'a,b', 'a#b', '資料', 'a；b'].entries()) {
+            for (let fp of [path.join(root, `chr${i}`, seg, 'k.mdb'), path.join(root, `chr${i}`, `${seg}.mdb`)]) {
+                fs.mkdirSync(path.dirname(fp), { recursive: true })
+                let w = WOrmMdb({ url: 'mdb://:', cl: 'users', fdModels: './models', storage: fp })
+                assert.equal(await w.createStorage(), 'created', seg)
+                assert.equal(fs.existsSync(fp), true, seg)
+                await jetOpen({ path: fp }).execute('CREATE TABLE [users] ([id] TEXT(255) CONSTRAINT [pk] PRIMARY KEY, [name] TEXT(255), [value] DOUBLE)')
+                await w.insert({ id: 'k' })
+                assert.equal((await w.select()).length, 1, seg)
+            }
+        }
+    })
+
+    it('規則11 建構後改變工作目錄: model取自原資料夾, 資料庫檔為原處', function() {
+        let d = path.join(root, 'cwd')
+        fs.mkdirSync(path.join(d, 'other'), { recursive: true })
+        fs.mkdirSync(path.join(d, 'md'))
+        fs.copyFileSync('./models/users.js', path.join(d, 'md', 'users.js'))
+        let r = runCode(src, d, `
+            let w = WOrm({ url: 'mdb://:', cl: 'users', fdModels: './md', storage: './k.mdb' })
+            process.chdir('./other')
+            let i = await w.init()
+            r = [i.err, Object.keys(i.mds)]
+            await i.close()`)
+        assert.deepEqual(r, [null, ['users']])
     })
 
     it('真Jet: 只有空白之環境變數等無效值不再於工作目錄建出預設之worm.mdb, 有效者建於所指之處(只限Windows)', function() {

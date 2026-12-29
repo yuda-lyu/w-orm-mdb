@@ -174,10 +174,10 @@ model 完全沒有主鍵設定而有 `opt.pk` 欄者,於記憶體內以該欄為
 
 ### R-PKOWN-01 實作位置(單一擁有者:`src/WOrmMdb.mjs`)
 
-- `flatRow` 之攤平迴圈:只走訪 `Object.keys`,各屬性**以 `defineProperty` 定義為自有資料屬性,不用賦值**(原型為唯讀〔`Object.prototype` 上 `writable: false`〕時嚴格模式賦值會拋 `TypeError`)。
+- `flatRow` 之攤平迴圈(輸入為 `copyRows` 之複本,`rulebook_evt.md` 之 R-OWNDATA-01):只走訪 `Object.keys`,各屬性**以 `defineProperty` 定義為自有資料屬性,不用賦值**(原型為唯讀〔`Object.prototype` 上 `writable: false`〕時嚴格模式賦值會拋 `TypeError`)。
 - `flatRow` 之末:攤平列或本即為純資料之複本(標籤為 `Object` 且原型為 `Object.prototype`、`null` 之物件,原型為 `Array.prototype` 之陣列),主鍵欄**無自有屬性**者一律以 `defineProperty` 於該複本定義自有可列舉之 `undefined`,不讀取原型上之值;已有自有屬性者**不讀不改**。故各列恆有自有之主鍵欄,其後之讀取不經原型鏈。
 - 補值仍由 `procPk` 以賦值為之:此時各列皆為攤平後之純物件、主鍵欄為自有可寫之資料屬性,賦值不會碰到原型(與 w-orm-lowdb 之 `setPk` 不同:該庫之列保留原型,故補值須 `defineProperty`)。
-- 作用範圍:`snap` 為 insert、insertBulk、save、del 之唯一入口複製處(`useStable` 兩種模式皆經),四個入口同受規範;逐入口接線以逐入口變異驗證(`D_*`)。
+- 作用範圍:`snapData` 為 insert、insertBulk、save、del 之唯一入口複製處(`useStable` 兩種模式皆經),四個入口同受規範;逐入口接線以逐入口變異驗證(`D_*`)。
 
 ### R-PKOWN-02 入口 × 輸入(修前/修後)
 
@@ -201,7 +201,7 @@ model 完全沒有主鍵設定而有 `opt.pk` 欄者,於記憶體內以該欄為
 | LPKOWN2 | 單一物件輸入而鍵全在原型上(`insert(Object.create({ id: 'a9' }))`,無自有鍵)為 wsemi `iseobj` 判無效之早退(`n: 0`,既有,與主鍵無關),不在本規則範圍 |
 | LPKOWN3 | 與 w-orm-lowdb 之差異:本庫於攤平處判定(複製後之複本),而非於 `procPk`/`delCore`;有限數字於自有時仍有效(R-PKGIVEN-01),繼承者與其他型別同為未帶 |
 | LPKOWN4 | 取值拋錯之繼承存取器(`get id() { throw … }`)不被讀取,視為未帶:`autoGenPk` 為 true 者補新主鍵寫入、為 false 者整批拒絕,`del` 該筆 `ok: 0`。1.0.124 以前為讀取而原樣拋出;寫入之欄位改為只取自有可列舉屬性(R-ROWFORM-01)後即與其他繼承之主鍵相同。`unit-pkown3` 釘住 |
-| LPKOWN5 | **自有性依 `cloneDeep` 之複本判定(與參考實作 w-orm-lowdb 之 `isOwnPk` 同,該庫亦於複本上判定),複本與呼叫端原物件不一致之極端形狀**(複製行為為修前即有,本規則不改;以探針於修前、修後各實測一次):①原型鏈上有唯讀(frozen、`Object.prototype` 上 `writable: false`)或只有 getter 之 `id`,而呼叫端列另有自有可列舉 `id`(`Object.defineProperty(Object.create(Object.freeze({ id: 'a9' })), 'id', { value: 'own1', enumerable: true })`):`cloneDeep` 以賦值複製自有屬性,賦值於嚴格模式拋 `TypeError`,`snap` 轉 `invalid data: must be a readable value`(整批拒收,非靜默;**修前修後相同**);②呼叫端列有自有可列舉之資料屬性 `id`(`Object.defineProperty(instance, 'id', { value: 'own2', enumerable: true })`),而其類別之原型有 `id` 存取器**且帶 setter**:複製時賦值落入原型之 setter,複本無自有 `id`,本規則判為未帶、`autoGenPk` 為真時補新主鍵(修前寫入 `own2`;**此為本規則造成之行為差異**,屬極端形狀);③類別以 `get id()`/`set id(v)` 存取器對承載主鍵(`this.id = x` 經 setter 落在私有欄位,實例上無自有 `id`)者,依規則明示之「類別 getter」為未帶,補新主鍵(修前以存取器之值為主鍵);④ Map、Set、Date 之子類別其建構子於複本上執行,若建構子建立自有可列舉 `id`(預設主鍵),複本之 `id` 即為自有而非呼叫端所給,照用(**修前修後相同**);⑤〔已解,晚於 1.0.124〕lodash 不可複製之標籤(自有不可寫之 `Symbol.toStringTag` 等)之列,於陣列內按參照返回(複本即原物件):標籤不為 `Object` 者一律另建物件,不寫入呼叫端之物件,凍結者亦照常處理(`unit-rowforms` F5)。以上皆需二種以上之極端條件並存(③ 為規則明示),實作以複本為準(與 R-WF-04 之快照同一份),未另讀呼叫端原物件之描述子(那會對有效輸入多一次讀取,且與參考實作不同) |
+| LPKOWN5 | (①②於 2026-12-29 起已解:`copyRows` 逐欄定義而不以賦值複製,故原型上為唯讀、只有 getter 或帶 setter 者,自有之主鍵皆照常採用;③不變。以下為其前之行為)**自有性依 `cloneDeep` 之複本判定(與參考實作 w-orm-lowdb 之 `isOwnPk` 同,該庫亦於複本上判定),複本與呼叫端原物件不一致之極端形狀**(複製行為為修前即有,本規則不改;以探針於修前、修後各實測一次):①原型鏈上有唯讀(frozen、`Object.prototype` 上 `writable: false`)或只有 getter 之 `id`,而呼叫端列另有自有可列舉 `id`(`Object.defineProperty(Object.create(Object.freeze({ id: 'a9' })), 'id', { value: 'own1', enumerable: true })`):`cloneDeep` 以賦值複製自有屬性,賦值於嚴格模式拋 `TypeError`,`snap` 轉 `invalid data: must be a readable value`(整批拒收,非靜默;**修前修後相同**);②呼叫端列有自有可列舉之資料屬性 `id`(`Object.defineProperty(instance, 'id', { value: 'own2', enumerable: true })`),而其類別之原型有 `id` 存取器**且帶 setter**:複製時賦值落入原型之 setter,複本無自有 `id`,本規則判為未帶、`autoGenPk` 為真時補新主鍵(修前寫入 `own2`;**此為本規則造成之行為差異**,屬極端形狀);③類別以 `get id()`/`set id(v)` 存取器對承載主鍵(`this.id = x` 經 setter 落在私有欄位,實例上無自有 `id`)者,依規則明示之「類別 getter」為未帶,補新主鍵(修前以存取器之值為主鍵);④ Map、Set、Date 之子類別其建構子於複本上執行,若建構子建立自有可列舉 `id`(預設主鍵),複本之 `id` 即為自有而非呼叫端所給,照用(**修前修後相同**);⑤〔已解,晚於 1.0.124〕lodash 不可複製之標籤(自有不可寫之 `Symbol.toStringTag` 等)之列,於陣列內按參照返回(複本即原物件):標籤不為 `Object` 者一律另建物件,不寫入呼叫端之物件,凍結者亦照常處理(`unit-rowforms` F5)。以上皆需二種以上之極端條件並存(③ 為規則明示),實作以複本為準(與 R-WF-04 之快照同一份),未另讀呼叫端原物件之描述子(那會對有效輸入多一次讀取,且與參考實作不同) |
 | LPKOWN6 | 〔已解,晚於 1.0.124〕`Object.prototype` 被定義為**會拋錯之 getter 之 `id`**:無自有主鍵之列不再讀取該 getter,視為未帶(原為整批拒絕) |
 
 ### 破壞性變更紀錄(2026-11-20,第 569 項)
@@ -218,3 +218,14 @@ model 完全沒有主鍵設定而有 `opt.pk` 欄者,於記憶體內以該欄為
 | 其餘形狀、第 2 點(讀取次數、拋錯)、同批逐筆、第 4 點(selectByPk)、第 5 點(非主鍵欄)、`opt.pk` 非 id、原物件不被改動、事件、`defineProperty` 非賦值 | `test/unit-pkown3.test.mjs` |
 | 共用層(形狀、入口、應然、觀察) | `test/unit-pkown-setup.mjs`(不含測試案例);環境變數 `PKOWN_TRACE=<檔>` 逐格附記觀察供產修前/修後表 |
 
+## R-PKLOOSE-01 寬鬆鍵之涵蓋範圍,與同批同一主鍵之先後(2026-12-29,kb1774)
+
+Jet 以 `=` 視為相同之寫法遠多於大小寫與全半形。`src/pk.mjs` 之 `kLoose` 只用以縮小詢問 Jet 之範圍與安排同批之先後,不得據以認定主鍵相等。
+
+1. **涵蓋**(L1;以真 Jet 逐一量得):Jet 比較時忽略之字元(基本平面 19,180 個,269 個區段,列於 `src/jetIgn.mjs`;增補平面字元全部)、連字與其展開(`æ`=`ae`、`œ`=`oe`、`þ`=`th`、`ǽ`、`ǣ`)、全半形與相容字形(NFKC)、大小寫(含 `ß`=`ss`)、平片假名、尾端半形空白。
+2. **不涵蓋**:依前一字而定之長音與疊字符號(`aー`=`aa`、`aゝ`=`aa`)、以組合附標書寫之部分字母、Jet 以同一權重排序之不同中文字與諺文音節、小型大寫字母、圈號數字等。結果仍正確,只是啟動次數較多。
+3. **同批 `save` 以最後一筆為準**(L2):主鍵原已存在者,同批比對之鍵取**資料庫內該列之主鍵值**(預讀所得),故不論寫法為何,指向同一列者皆得同一鍵,後者把值改回預讀值時仍會寫入。(原以所給之寫法比對:寫法不同者被當成不同列,後者因與預讀值相同而不寫入,留下前者。)
+4. **同批 `insert` 含變體時啟動執行檔之次數**(L3;真 Jet 量測,變體 1、2、4、8 筆):涵蓋者 7、8、8、8 次,不隨筆數成長;不涵蓋者 7、9、13、21 次,每多一筆另加 2 次。JSDoc 依此撰寫,不寫固定上限。
+
+- **測試**:`test/unit-pkcollate.test.mjs`(真 Jet;L1～L3)、`test/unit-pkvariant.test.mjs`、`test/unit-insert-atomic.test.mjs`。
+- **`src/jetIgn.mjs` 之來源**:以真 Jet 逐字詢問 `'a' = 'a' & 字` 所得;系統之排序資料改版時須重量。

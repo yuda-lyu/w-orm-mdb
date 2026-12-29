@@ -17,8 +17,8 @@ import { isWindows, setupStorage, cleanStorage, mkOpt } from './unit-setup.mjs'
 //  U5 複製階段(cloneDeep與攤平, A3)之不可讀值——頂層或巢狀(列之id與欄位值、陣列之元素、列之getter、u8a欄)、不論原因(原型為null之Date、過深之巢狀)——
 //     一律轉固定詞彙invalid data: must be a readable value, 與頂層不可讀同通道(error事件恰一次、data為null後reject, 資料庫不變), 不補值; 複製處之catch不分辨頂層與巢狀;
 //     原型上之存取器(類別實例之getter)不被讀取(只取自有可列舉屬性, R-ROWFORM-01), 故其拋錯不影響本次操作
-//  U8 P4: 複製成功而判斷函數(iseobj、isearr)判為無效者(原型鏈為ownKeys或getPrototypeOf陷阱拋錯之Proxy: cloneDeep不讀原型鏈而成功, iseobj之for...in才拋錯), 於判無效之分支內以chkReadable(標籤為[object Object]者加ownKeys)分辨:
-//     不可讀者同U5(固定詞彙invalid data、error事件恰一次且data為null、資料庫不變), 可讀而型別不符者(空物件、空陣列、Map、Date、型別陣列等)照既有回空結果; 有效輸入不探(不多讀)
+//  U8 P4: 判為無數據者, 於該分支內以chkReadable分辨: 不可讀者(如型別標籤拋錯之函數)同U5(固定詞彙invalid data、error事件恰一次且data為null、資料庫不變),
+//     可讀而型別不符者(空物件、空陣列、Map、Date、型別陣列等)照既有回空結果; 有效輸入不探(不多讀); 原型為陷阱拋錯之Proxy者只看自有可列舉之欄位, 不觸發其陷阱(R-OWNDATA-01)
 //  U6 find(select、delAll)之不可讀由wsemi之cvOrmFind處置(invalid find: …, error事件恰一次), 核實不改
 //  U7 A5: selectByPk之不可讀pk reject固定詞彙invalid pk(error事件恰一次、data為null); 可讀而非有效者回null; pk與option皆不可讀時先報pk(讀取次序)
 //註: 本檔以importSrc取受測之src, 可以WORM_SRC_DIR指向修改前之src做[修前紅]
@@ -328,57 +328,69 @@ if (isWindows()) {
                 return a
             }
 
-            //cloneDeep不讀原型鏈而成功(複本同原型), iseobj之for...in讀原型鏈而拋錯回false, 修前被當成[無資料]而靜默回空結果
-            let unreadableProto = [
-                { nm: '原型為ownKeys拋錯之Proxy且有自有屬性', mk: () => withProto(ownKeysThrow(), { id: 'p1', name: 'x' }) },
-                { nm: '原型為ownKeys拋錯之Proxy且無自有屬性', mk: () => Object.create(ownKeysThrow()) },
-                { nm: '原型為getPrototypeOf拋錯之Proxy且有自有屬性', mk: () => withProto(getProtoOfThrow(), { id: 'p2', name: 'x' }) },
-                { nm: '原型為getPrototypeOf拋錯之Proxy且無自有屬性', mk: () => Object.create(getProtoOfThrow()) },
-                { nm: '第二層原型為ownKeys拋錯之Proxy', mk: () => withProto(Object.create(ownKeysThrow()), { id: 'p3', name: 'x' }) },
+            //api寫入一列新數據、與沒有欄位之數據之結果
+            let resOne = {
+                insert: { n: 1, nInserted: 1, ok: 1 },
+                insertBulk: { n: 1, nInserted: 1, ok: 1 },
+                save: [{ n: 1, nInserted: 1, nModified: 0, ok: 1 }],
+                del: [{ n: 0, nDeleted: 0, ok: 1 }],
+            }
+            let resNone = { insert: { n: 0, nInserted: 0, ok: 1 }, insertBulk: { n: 0, nInserted: 0, ok: 1 }, save: [], del: [] }
+
+            //只看自有可列舉之欄位(R-OWNDATA-01、R-ROWSHAPE-01), 原型之陷阱不被觸發故不拋錯: 有自有欄位者為一列, 無者為無數據
+            let trapProto = [
+                { nm: '原型為ownKeys拋錯之Proxy且有自有屬性', mk: () => withProto(ownKeysThrow(), { id: 'p6', name: 'x' }), has: true },
+                { nm: '原型為ownKeys拋錯之Proxy且無自有屬性', mk: () => Object.create(ownKeysThrow()), has: false },
+                { nm: '原型為getPrototypeOf拋錯之Proxy且有自有屬性', mk: () => withProto(getProtoOfThrow(), { id: 'p6', name: 'x' }), has: true },
+                { nm: '原型為getPrototypeOf拋錯之Proxy且無自有屬性', mk: () => Object.create(getProtoOfThrow()), has: false },
+                { nm: '第二層原型為ownKeys拋錯之Proxy', mk: () => withProto(Object.create(ownKeysThrow()), { id: 'p6', name: 'x' }), has: true },
             ]
 
             for (let api of ['insert', 'insertBulk', 'save', 'del']) {
-                for (let c of unreadableProto) {
-                    it(`${api}: ${c.nm}reject固定詞彙、error事件恰一次且data為null、不發change、資料庫不變`, async function() {
+                for (let c of trapProto) {
+                    it(`${api}: ${c.nm}: 不觸發原型之陷阱, 照${c.has ? '一般之列' : '無數據'}處置, 不發error事件`, async function() {
                         await reset()
-                        let rej = await w[api](c.mk()).then(() => null, (err) => err)
-                        assert.strict.ok(rej !== null, '須reject(修前靜默resolve空結果)')
-                        assert.strict.strictEqual(rej.message, MSG_DATA)
-                        assert.strict.strictEqual(evs.error.length, 1)
-                        assert.strict.strictEqual(evs.error[0].mode, api)
-                        assert.strict.strictEqual(evs.error[0].data, null)
-                        assert.strict.strictEqual(evs.error[0].msg, MSG_DATA)
-                        assert.strict.strictEqual(evs.change.length, 0)
-                        assert.strict.ok(JSON.stringify(rej.message + evs.error[0].msg).indexOf('SECRET') < 0, '不轉出拋出者之原訊息')
-                        assert.strict.deepStrictEqual(await ids(), ['a'])
+                        assert.strict.deepStrictEqual(await w[api](c.mk()), (c.has ? resOne : resNone)[api])
+                        assert.strict.strictEqual(evs.error.length, 0)
+                        assert.strict.deepStrictEqual(await ids(), c.has && api !== 'del' ? ['a', 'p6'] : ['a'])
                     })
                 }
             }
 
             it('陣列子類別而以長度建構者之length讀取拋錯: 原值可讀, 複本不經該建構函數而為普通陣列, 照常處理', async function() {
-                let one = { n: 1, nInserted: 1, ok: 1 }
-                let wants = {
-                    insert: [one, ['a', 'p6']],
-                    insertBulk: [one, ['a', 'p6']],
-                    save: [[{ n: 1, nInserted: 1, nModified: 0, ok: 1 }], ['a', 'p6']],
-                    del: [[{ n: 0, nDeleted: 0, ok: 1 }], ['a']],
-                }
-                for (let [api, [res, want]] of Object.entries(wants)) {
+                for (let [api, res] of Object.entries(resOne)) {
                     await reset()
                     assert.strict.deepStrictEqual(await w[api](lenThrowArray()), res, api)
                     assert.strict.strictEqual(evs.error.length, 0)
-                    assert.strict.deepStrictEqual((await ids()).sort(), want)
+                    assert.strict.deepStrictEqual(await ids(), api === 'del' ? ['a'] : ['a', 'p6'])
                 }
             })
 
             it('useStable為false之實例同樣(經snap, 不經佇列)', async function() {
+                await reset()
                 let w2 = wo(mkOpt(ss.fpStorage, { useStable: false }))
                 let es = []
                 w2.on('error', (mode, data, msg) => es.push([mode, data, msg]))
-                await assert.rejects(() => w2.insert(withProto(ownKeysThrow(), { id: 'p1', name: 'x' })), (err) => err.message === MSG_DATA)
-                await assert.rejects(() => w2.del(Object.create(getProtoOfThrow())), (err) => err.message === MSG_DATA)
-                assert.strict.deepStrictEqual(es, [['insert', null, MSG_DATA], ['del', null, MSG_DATA]])
+                assert.strict.deepStrictEqual(await w2.insert(withProto(ownKeysThrow(), { id: 'p6', name: 'x' })), resOne.insert)
+                assert.strict.deepStrictEqual(await w2.del(Object.create(getProtoOfThrow())), [])
+                assert.strict.deepStrictEqual(es, [])
+                assert.strict.deepStrictEqual(await ids(), ['a', 'p6'])
             })
+
+            //函數不是一列亦不被複製, 判為無數據後才以探針分辨可讀與否
+            let tagThrowFn = () => Object.defineProperty(() => {}, Symbol.toStringTag, { get: () => boom('SECRET-FNTAG') })
+            for (let api of ['insert', 'insertBulk', 'save', 'del']) {
+                it(`${api}: data為型別標籤拋錯之函數reject固定詞彙、error事件恰一次且data為null; 可讀之函數為無數據`, async function() {
+                    await reset()
+                    let rej = await w[api](tagThrowFn()).then(() => null, (err) => err)
+                    assert.strict.ok(rej !== null, '須reject')
+                    assert.strict.strictEqual(rej.message, MSG_DATA)
+                    assert.strict.deepStrictEqual(evs.error.map((e) => [e.mode, e.data, e.msg]), [[api, null, MSG_DATA]])
+                    assert.strict.deepStrictEqual(await w[api](() => {}), resNone[api])
+                    assert.strict.strictEqual(evs.error.length, 1)
+                    assert.strict.deepStrictEqual(await ids(), ['a'])
+                })
+            }
 
             //可讀而型別不符(判斷函數判為無效而探針判為可讀): 照既有(回空結果, 不發error事件); 其中原型有效之空物件、Map、Date、型別陣列之標籤非[object Object]者不加ownKeys探針
             let readableInvalid = [
@@ -403,10 +415,9 @@ if (isWindows()) {
                 })
             }
 
-            //有效輸入不探: 原型為Proxy而其陷阱僅在呼叫堆疊含chkReadable(探針)時拋錯, 其餘(iseobj之for...in、攤平)透明
-            //有效之data(iseobj為true)不得經探針(探針只在判無效之分支內): 若探針移到判斷之前或無條件執行, 陷阱於探針之呼叫下拋錯而本案轉紅
+            //有效輸入不探: Proxy之陷阱僅在呼叫堆疊含chkReadable(探針)時拋錯, 其餘透明; 有效之data不得經探針(探針只在判為無數據之分支內)
+            let fromProbe = () => /chkReadable/.test(new Error().stack)
             let probeOnlyProxy = () => {
-                let fromProbe = () => /chkReadable/.test(new Error().stack)
                 return new Proxy({}, {
                     ownKeys(t) {
                         if (fromProbe()) {
@@ -429,9 +440,17 @@ if (isWindows()) {
                 })
             }
 
-            it('對照(探針確實會觸發陷阱): 原型為僅探針下拋錯之Proxy且無自有屬性(iseobj判無效而進探針)reject固定詞彙', async function() {
+            it('對照(探針確實會觸發陷阱): 僅探針下拋錯之函數Proxy(不是一列而進探針)reject固定詞彙', async function() {
                 await reset()
-                let rej = await w.insert(Object.create(probeOnlyProxy())).then(() => null, (err) => err)
+                let fn = new Proxy(() => {}, {
+                    get(t, k, r) {
+                        if (fromProbe()) {
+                            boom('SECRET-PROBE-get')
+                        }
+                        return Reflect.get(t, k, r)
+                    },
+                })
+                let rej = await w.insert(fn).then(() => null, (err) => err)
                 assert.strict.ok(rej !== null && rej.message === MSG_DATA, rej === null ? 'resolved' : rej.message)
                 assert.strict.strictEqual(evs.error.length, 1)
             })

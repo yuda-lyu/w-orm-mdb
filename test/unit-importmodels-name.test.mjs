@@ -15,6 +15,7 @@ import { importSrc } from './tools/srcDir.mjs'
 //  S5 model檔所定義之名稱與opt.cl不同、而opt.cl恰為Object.prototype上之鍵(constructor)者, 以can not find model拒絕, 不得取到原型上之值
 //  S6 失敗訊息分辨兩種情形(R-MODELNAME-03): model檔不存在者為need to use genModelsByDB…or create <檔名>;
 //     檔存在而載入失敗(語法錯誤、定義函數拋錯、非合法JSON、同名者為資料夾)者為failed to load <檔名>: <原因>, 原因遮罩憑證, 各函數之reject與error事件相同
+//  S8 同一行程內改寫model檔者, 其後之操作用新定義(同一實例與新建之實例相同), 不沿用先前載入者; js與json行為相同
 
 let BASE = 'test/_tmp/unit-importmodels-name'
 let FD = `${BASE}/models`
@@ -153,6 +154,7 @@ describe('unit-importmodels-name', function() {
         let fdTmp = null
         let fpStorage = null
         let WOrmMdb = null
+        let fdsRe = []
 
         before(async function() {
             let r = setupStorage('importmodels-name')
@@ -163,6 +165,7 @@ describe('unit-importmodels-name', function() {
 
         after(function() {
             cleanStorage(fdTmp)
+            fdsRe.forEach(cleanStorage)
         })
 
         let run = async(f) => {
@@ -256,6 +259,36 @@ describe('unit-importmodels-name', function() {
             assert.deepStrictEqual(ms, Object.keys(fnArgs).map((fn) => [fn, ms[0][1]]))
             assert.deepStrictEqual(evs, ms)
         })
+
+        for (let type of ['js', 'json']) {
+            for (let isNew of [false, true]) {
+                it(`S8 ${type}: 改寫model檔後, ${isNew ? '新建之實例' : '同一實例'}用新定義寫入與讀出`, async function() {
+                    let { fdTmp: fdRe, fpStorage: fp } = setupStorage(`importmodels-re-${type}-${isNew}`)
+                    fdsRe.push(fdRe)
+                    let fd = `${fdRe}/models`
+                    fs.mkdirSync(fd)
+                    let put = (ks) => {
+                        let fields = ks.map((k) => {
+                            let t = k === 'value' ? 'DOUBLE' : 'STRING'
+                            return `${k}: { type: ${type === 'js' ? `DataTypes.${t}` : `'DataTypes.${t}'`}, primaryKey: ${k === 'id'} }`
+                        }).join(', ')
+                        let s = `'users', { ${fields} }, { tableName: 'users' }`
+                        fs.writeFileSync(`${fd}/users.${type}`, type === 'js' ? `module.exports = (sequelize, DataTypes) => sequelize.define(${s})\n` : `{ table: 'users', fields: { ${fields} }, options: { tableName: 'users' } }`, 'utf8')
+                    }
+                    let make = () => WOrmMdb(mkOpt(fp, { fdModels: fd, modelType: type }))
+
+                    //先以只有id與name之定義執行, value不寫入(讀出之欄位依資料表, 不依定義); 其後補上value欄之定義再執行
+                    put(['id', 'name'])
+                    let w = make()
+                    await w.insert({ id: 'a', name: 'na', value: 1.5 })
+                    assert.deepStrictEqual(await w.selectByPk('a'), { id: 'a', name: 'na', value: null })
+                    put(['id', 'name', 'value'])
+                    w = isNew ? make() : w
+                    await w.insert({ id: 'b', name: 'nb', value: 2.5 })
+                    assert.deepStrictEqual(await w.selectByPk('b'), { id: 'b', name: 'nb', value: 2.5 })
+                })
+            }
+        }
 
         //S7, 各model之欄位設定; pk為opt.pk
         let cols = (o) => {

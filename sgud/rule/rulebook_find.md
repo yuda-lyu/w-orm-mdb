@@ -96,8 +96,9 @@
   - `maxIn: 2000`:主鍵 `$in` 每個元素於 Jet 需逐筆 `=` 判定(約 1.6 ms/元素;審計實測 2000 筆約 3.6 秒),故 `$in/$nin` 長度上限下調為 2000(檢核不分欄,非主鍵欄亦同)。
   - `maxList: 999`:`$and/$or` 長度上限;SQLite 運算式樹深度上限 1000(平鋪 1000 項即 DB 錯誤),reladb 之 `cvFind` 另以 `cvGroup` 把清單遞迴二分為平衡樹(語意等價),使 999 項於記憶體過濾可執行(dspec〈一之三〉6. 之 10-19 補註)。
   - reladb 1.1.10 之 `cvFind` 第一步 `chkFindShape`(`maxList: 999`、`maxIn` 預設 10000)會對本套件交入之複本再檢核一次(冪等,複本為 null 原型物件亦接受);**它不提供 `maxIn` 注入,故 2000 上限須由本套件自己的呼叫強制**。`maxIn` 只限單一陣列,故 `findAll` 另於 `castPkFind` 之後、`resolvePkIdx`(逐筆交 Jet)之前檢查**整個 find 之相異主鍵值總數 ≤ 2000**(外審 opus F3:分散於 `$or`/`$and` 之多個陣列實測 98000 值阻塞同行程全域佇列 328 秒),超過 reject `invalid find: too many primary key values (> 2000) at [find]`(此檢查在讀表之後)。
-- **其後只使用複本**(null 原型深複本,與呼叫端之 find 無共用參照):`castPkFind` 與 `queryMemory`/`cvFind` 皆讀複本;`findAll` 不再讀呼叫端之 find(檢查之值即使用之值)。`snapFind`/`snapBuiltin`(1.0.36 自寫快照)已刪除。
-- 盤點(行號會漂移,以指令為準):`rg -n "cvOrmFind\(" src/` → 只可命中 `src/WOrmMdb.mjs` 之 1 處;`rg -n "snapFind|snapBuiltin" src/` → 0;`rg -n "\[Op\.|Op\.(and|or|not)|MAP_OP_SYM|from 'sequelize'" src/pk.mjs src/WOrmMdb.mjs` → 0(`pk.mjs` 不再 import sequelize;`queryMemory.mjs` 仍 import sequelize 以建記憶體過濾表);`rg -n "normFind\(" src/WOrmMdb.mjs` → 定義 + select + delAll 共 3 處。
+- **於呼叫當下執行**(2026-12-29,R-CALLSNAP-01):`snapFind` 於進佇列前呼叫 `normFind`,不合法者之錯誤於 `takeFind` 才拋出,通道與次序不變。
+- **其後只使用複本**(null 原型深複本,與呼叫端之 find 無共用參照):`castPkFind` 與 `queryMemory`/`cvFind` 皆讀複本;`findAll` 不再讀呼叫端之 find(檢查之值即使用之值)。1.0.36 自寫之 `snapFind`/`snapBuiltin` 已刪除;現之 `snapFind` 只呼叫 `normFind`。
+- 盤點(行號會漂移,以指令為準):`rg -n "cvOrmFind\(" src/` → 只可命中 `src/WOrmMdb.mjs` 之 1 處;`rg -n "snapBuiltin" src/` → 0;`rg -n "\[Op\.|Op\.(and|or|not)|MAP_OP_SYM|from 'sequelize'" src/pk.mjs src/WOrmMdb.mjs` → 0(`pk.mjs` 不再 import sequelize;`queryMemory.mjs` 仍 import sequelize 以建記憶體過濾表);`rg -n "normFind\(" src/WOrmMdb.mjs` → 定義 + `snapFind` 共 2 處,`takeFind(` → 定義 + select + delAll 共 3 處。
 
 ### R-WL-01 時序與連線所有權
 

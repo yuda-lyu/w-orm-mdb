@@ -270,9 +270,9 @@ if (isWindows()) {
         })
 
 
-        describe('LPKOWN5 複本與呼叫端原物件不一致之極端形狀(釘住現況, 見R-PKOWN-03)', function() {
+        describe('LPKOWN5 原型上另有主鍵名之存取器或唯讀屬性(見R-PKOWN-03)', function() {
 
-            //自有性依cloneDeep之複本判定(與參考實作w-orm-lowdb之isOwnPk同): cloneDeep以賦值複製自有屬性, 原型上之setter或唯讀屬性會影響複本
+            //複本逐欄定義而不以賦值複製(copyRows): 原型上之setter或唯讀屬性不影響自有之欄位
             class Acc {
                 get id() {
                     return this._id
@@ -292,23 +292,24 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await ctx.dump('users'), ['123=seed123', '<uuid>=n', 'a9=seed', 'z0=z'])
             })
 
-            it('自有可列舉之資料屬性id遮蔽帶setter之原型存取器: 複製時賦值落入setter, 複本無自有id, 視為未帶(極端形狀, 修前以own2寫入)', async function() {
+            it('自有可列舉之資料屬性id遮蔽帶setter之原型存取器: 照常採用, 該setter不被呼叫', async function() {
                 await ctx.seed('users', seedsStr.none)
                 let r = new Acc()
                 Object.defineProperty(r, 'id', { value: 'own2', enumerable: true, writable: true, configurable: true })
                 r.name = 'n'
                 await on.w.insert([r])
-                assert.strict.deepStrictEqual(await ctx.dump('users'), ['<uuid>=n', 'z0=z'])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['own2=n', 'z0=z'])
+                assert.strict.strictEqual(r._id, undefined)
             })
 
-            it('原型為frozen而列另有自有可列舉id: cloneDeep賦值拋TypeError, 以固定詞彙整批拒收(修前修後相同, 非靜默)', async function() {
+            it('原型為frozen而列另有自有可列舉id: 照常採用', async function() {
                 await ctx.seed('users', seedsStr.none)
                 let r = Object.defineProperty(Object.create(Object.freeze({ id: 'a9' })), 'id', { value: 'own1', enumerable: true, writable: true, configurable: true })
-                await assert.rejects(() => on.w.insert([r]), (err) => err.message === 'invalid data: must be a readable value')
-                assert.strict.deepStrictEqual(await ctx.dump('users'), ['z0=z'])
+                await on.w.insert([r])
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['own1=null', 'z0=z'])
             })
 
-            it('Map子類別之建構子建立自有預設id: 複本之id為自有而照用(修前修後相同)', async function() {
+            it('Map之子類別不是一列(R-ROWSHAPE-01): 整批拒絕, 不因另掛有id而寫入', async function() {
                 await ctx.seed('users', seedsStr.none)
                 class CtorDef extends Map {
                     constructor() {
@@ -317,10 +318,9 @@ if (isWindows()) {
                     }
                 }
                 let r = new CtorDef()
-                delete r.id
                 r.name = 'n'
-                await on.w.insert([r])
-                assert.strict.deepStrictEqual(await ctx.dump('users'), ['cons-default=n', 'z0=z'])
+                await assert.rejects(() => on.w.insert([r]), (err) => err.message === 'invalid data[0]: must be an object')
+                assert.strict.deepStrictEqual(await ctx.dump('users'), ['z0=z'])
             })
 
         })

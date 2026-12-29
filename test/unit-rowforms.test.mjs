@@ -96,8 +96,6 @@ describe('unit-rowforms F4 批次只有一列而該列沒有自有欄位', funct
         '自有欄位皆不可列舉': () => Object.defineProperty({}, 'id', { value: 'k9', enumerable: false }),
         '空物件': () => ({}),
         '原型為null之空物件': () => Object.create(null),
-        '內建容器': () => new Map([['id', 'k9']]),
-        '空陣列': () => [],
     }
 
     //call, 以替身實例執行一次, 回傳{res,err,evs,sqls}; 各主鍵皆不存在
@@ -148,11 +146,21 @@ describe('unit-rowforms F4 批次只有一列而該列沒有自有欄位', funct
     }
 
     it('F4 對照: 不在陣列內之空物件、只有一個非物件元素之陣列, 仍為無資料', async function() {
-        for (let d of [{}, new Row(), [], [null], [undefined], [''], [NaN]]) {
+        for (let d of [{}, new Row(), [], [null], [undefined], [''], [NaN], [[]]]) {
             assert.deepStrictEqual((await call('insert', d)).res, { n: 0, nInserted: 0, ok: 1 })
             assert.deepStrictEqual((await call('insertBulk', d)).res, { n: 0, nInserted: 0, ok: 1 })
             assert.deepStrictEqual((await call('save', d)).res, [])
             assert.deepStrictEqual((await call('del', d)).res, [])
+        }
+    })
+
+    it('F4 對照: 只有一個內建容器之陣列, 不是一列(R-ROWSHAPE-01), 整批拒絕; del該筆ok為0', async function() {
+        for (let mk of [() => new Map([['id', 'k9']]), () => Object.assign(new Set(['v']), { id: 'k9' })]) {
+            for (let mode of ['insert', 'insertBulk', 'save']) {
+                let r = await call(mode, [mk()], {})
+                assert.deepStrictEqual([r.err, r.evs, r.sqls], ['invalid data[0]: must be an object', ['invalid data[0]: must be an object'], []], mode)
+            }
+            assert.deepStrictEqual((await call('del', [mk()])).res, [{ n: 0, nDeleted: 0, ok: 0, err: 'invalid data[0].id' }])
         }
     })
 

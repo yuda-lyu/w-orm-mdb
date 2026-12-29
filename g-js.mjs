@@ -62,7 +62,7 @@ async function test() {
     let w = wo(opt)
 
 
-    //on, change於資料實際異動成功後發出, error於整批性錯誤或逐筆失敗時發出
+    //on, change於操作整批成功後發出(含0筆異動; 實際筆數看res), error於整批性錯誤或逐筆失敗時發出
     w.on('change', function(mode, data, res) {
         console.log('change', mode)
     })

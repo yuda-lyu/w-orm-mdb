@@ -123,7 +123,7 @@ let rowThrow = (v, id) => {
 }
 
 
-//rowThrowWf, name欄之值為類別實例之一列, 其原型上之可列舉getter拋出v: 於預檢(chkWf)走訪巢狀值時發生
+//rowThrowWf, name欄之值為類別實例之一列, 其原型上之可列舉getter被呼叫即拋出v
 let rowThrowWf = (v, id) => {
     class Val {
         constructor() {
@@ -425,16 +425,17 @@ if (isWindows()) {
                 assert.deepStrictEqual(evs, ['insert', 'insertBulk', 'save', 'del'].map((fn) => [fn, null, 'invalid data: must be a readable value']))
             })
 
-            it('預檢(chkWf): 巢狀值之getter拋出含憑證之錯誤 → insert、insertBulk、save之reject與error事件皆遮罩', async function() {
+            it('巢狀值之類別getter拋出含憑證之錯誤: getter不被呼叫(R-OWNDATA-01), 操作照常而不發error事件', async function() {
                 let w = mk(URL_X, 'users')
                 let evs = withEvents(w)
                 for (let fn of ['insert', 'insertBulk', 'save']) {
-                    let row = rowThrowWf(new Error(`nested getter ${PW}`), 'wf')
+                    let id = `${fn}-wf`
+                    let row = rowThrowWf(new Error(`nested getter ${PW}`), id)
                     let r = await settle(w[fn](fn === 'insertBulk' ? [row] : row))
-                    assert.ok(r.err instanceof Error, `${fn}應reject Error: ${String(r.err)}`)
-                    assert.strictEqual(r.err.message, 'nested getter ***', fn)
+                    assert.strictEqual(r.err, undefined, `${fn}不應reject: ${String(r.err)}`)
+                    assert.strictEqual((await w.del({ id }))[0].nDeleted, 1, fn)
                 }
-                assert.deepStrictEqual(evs.map((e) => [e[0], e[2]]), [['insert', 'nested getter ***'], ['insertBulk', 'nested getter ***'], ['save', 'nested getter ***']])
+                assert.deepStrictEqual(evs, [])
             })
 
             it('整批流程: 欄位值拋出含憑證之錯誤 → insert、insertBulk、save之reject與error事件皆遮罩(連線字串整串為***), 資料庫不變', async function() {

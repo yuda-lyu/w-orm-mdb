@@ -65,11 +65,9 @@
 
 ### R-BYTES-05 以呼叫當下之位元組存入
 
-列之第一層位元組值由 `flatRow` 以 `copyBytes` 再複製一次,不依賴 `cloneDeep`:
-
-- `cloneDeep` 不複製 `SharedArrayBuffer`、`BigInt64Array`、`BigUint64Array`、`Float16Array`,複本仍指向原記憶體。
-- 打包後之 `dist` 內,`cloneDeep` 以 `buffer.slice()` 複製 `Buffer`,與原值共用記憶體;直接使用 `src` 時則不共用,只測 `src` 看不出來。測試於子行程造出相同條件(`unit-bytes`〈B15 打包後之dist之條件下 …〉)。
-- 不得以 `slice` 複製:`Buffer` 者共用記憶體,長度 0 之 `SharedArrayBuffer` 者拋錯。
+- 各列之位元組值由 `copyRows` 經 wsemi `cloneData` 深層複製,含 `SharedArrayBuffer`、`BigInt64Array`、`BigUint64Array`、`Float16Array`,複本不與呼叫端共用記憶體;經打包之 `dist` 亦同(測試於子行程造出相同條件,`unit-bytes`〈B15 打包後之dist之條件下 …〉)。(2026-12-29:原自備之 `copyBytes` 已移除。)
+- 緩衝區已分離(`ArrayBuffer` 已轉移)者無法複製,整批拒絕 `invalid data: must be a readable value`,`error` 事件恰一次。
+- 來自他領域(vm、jest)之 `ArrayBuffer`、`SharedArrayBuffer`、型別陣列同本領域之值。
 
 ### R-BYTES-06 條件
 
@@ -86,8 +84,8 @@
 | LB1 | `BINARY(n)` 為固定長度,較短之值由 Jet 補 `00`,讀回者不同;再存同值時 `nModified` 為 1 |
 | LB2 | 逾欄寬,或同列之長文字使語句過長者,由 Jet 以其訊息拒絕(3163、3360),訊息不含欄位位置 |
 | LB3 | 於 Jet 為二進位而 model 宣告為他型者不處置:字串仍以 UTF-16 存入,讀回為 base64 字串;須改宣告為 `BLOB` |
-| LB4 | 他 realm 之 `ArrayBuffer`、`SharedArrayBuffer`、`Blob` 不認得;型別陣列與 `DataView` 不受影響 |
-| LB5 | 一批各列於送出前皆以十六進位文字存於記憶體;`cloneDeep` 對型別陣列每 1 MB 約需 0.3 秒。大型值宜分批 |
+| LB4 | 他 realm 之 `Blob` 不認得;`ArrayBuffer`、`SharedArrayBuffer` 自 2026-12-29 起複製後即為本領域之值(R-BYTES-05) |
+| LB5 | 一批各列於送出前皆以十六進位文字存於記憶體;大型值宜分批(深層複製自 2026-12-29 起改用 wsemi `cloneData`,1 MB 約 0.5 毫秒,不再是主要成本) |
 | LB6 | GUID 欄宣告為 `BLOB` 者被判為二進位,不支援;應宣告為 `UUID` 或 `STRING` |
 | LB7 | Jet 為二進位而 model 未宣告為二進位者(含只在引號內出現 `image` 等字樣之文字型別,如 `TEXT DEFAULT 'image'`):位元組值拒絕,文字照存而讀回為 base64 文字(實測)。應宣告為 `BLOB`。引號內之字樣於 1.0.127 以前計入判定,此類宣告原可存讀位元組值(主控 2026-12-27 裁定接受,README〈Breaking changes〉已列) |
 
