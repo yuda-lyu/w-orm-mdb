@@ -3,7 +3,7 @@ import isday from 'wsemi/src/isday.mjs'
 import istime from 'wsemi/src/istime.mjs'
 
 
-//寫入Jet之日期範圍與字串正規化之單一擁有者(規則見CLAUDE_rulebook.md之R-DATE)
+//寫入Jet之日期範圍與字串正規化之單一擁有者(規則見sgud/rule/rulebook_data.md之R-DATE)
 //曆法(年月日時分秒是否存在, 格里曆閏年, 不依主機時區)由wsemi之isday、istime判定, 本套件不自寫; 年之範圍為Jet之限制, 另由inJetYear判定
 //
 //事實(Jet 4.0實測): DATETIME以本地時間分量存放(無時區), 範圍為本地年100–9999;

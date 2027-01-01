@@ -88,6 +88,15 @@ describe('unit-bytes', function() {
             for (let v of [5, 0, true, false, 5n, {}, { length: 1, 0: 1 }, [NaN], [Infinity], [1, '2'], [1n], [null], new Array(1), new Date(0), new Map(), Symbol('a'), () => {}]) {
                 assert.equal(bs.toBinary(v), null, Object.prototype.toString.call(v))
             }
+
+            //是否為陣列只看Array.isArray(T15.2), 不看可自訂之標籤
+            let tagged = (o, value) => {
+                return Object.defineProperty(o, Symbol.toStringTag, { value })
+            }
+            assert.equal(bs.toBinary(tagged([1, 255], 'Row')).toString('hex'), '01ff')
+            for (let v of [{}, { length: 0 }, { length: 1, 0: 1 }]) {
+                assert.equal(bs.toBinary(tagged(v, 'Array')), null)
+            }
         })
 
         it('B6 cvRowBytes: 一列內二進位欄合計恰為上限者可存, 逾1者指出最長之欄', function() {
@@ -432,15 +441,20 @@ describe('unit-bytes', function() {
 
         it('B1 日期之正規化與位元組之換算同時生效', async function() {
             let ats = { ...attrs, dat: DataTypes.DATE }
-            let reg = /2026-05-01[ T]\d\d:\d\d:\d\d[^',#]*/
+            let t = '2026-05-01T10:20:30+08:00'
+            //存入者為本地之牆上時間, 依執行時之時區而異
+            let d = new Date(t)
+            let [mo, da, h, mi, s] = [d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0'))
+            let reg = new RegExp(`${d.getFullYear()}-${mo}-${da}[ T]${h}:${mi}:${s}[^',#]*`)
             for (let [nm, fn] of Object.entries(calls)) {
                 let sqls = []
                 for (let ext of [{}, { blo: kBytes }]) {
                     let { w, cmds, option } = open(okAny, undefined, ats)
-                    await fn(w, [{ id: 'a', dat: '2026-05-01T10:20:30+08:00', ...ext }], option)
+                    await fn(w, [{ id: 'a', dat: t, ...ext }], option)
                     sqls.push(getExes(cmds)[0])
                 }
                 assert.equal(sqls[1].includes('0x0100ff'), true, nm)
+                assert.deepEqual(sqls.map((v) => reg.test(v)), [true, true], nm)
                 assert.equal(sqls[1].match(reg)[0], sqls[0].match(reg)[0], nm)
                 assert.equal(sqls[1].includes('+08:00'), false, nm)
             }

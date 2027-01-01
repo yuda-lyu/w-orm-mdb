@@ -219,7 +219,7 @@ if (isWindows()) {
                 }
                 let raws = await env.raw()
                 assert.deepEqual(Object.keys(raws), p === 'save更新' ? ['b'] : [])
-                assert.equal(raws.b?.blo ?? null, null)
+                assert.deepEqual(Object.values(raws).map((x) => x.blo), p === 'save更新' ? [null] : [])
             })
 
             it(`B6 ${p}: 逾欄寬者由Jet拒絕, 不截斷後存入`, async function() {
@@ -233,7 +233,7 @@ if (isWindows()) {
                 }
                 let raws = await env.raw()
                 assert.deepEqual(Object.keys(raws), p === 'save更新' ? ['a'] : [])
-                assert.equal(raws.a?.vbi ?? null, null)
+                assert.deepEqual(Object.values(raws).map((x) => x.vbi), p === 'save更新' ? [null] : [])
             })
 
         }

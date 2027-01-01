@@ -8,7 +8,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import withTz from './tools/withTz.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-DATE
+//spec: sgud/rule/rulebook_data.md之R-DATE
 //  R-DATE-01 寫入DATE欄之日期須為本地年100–9999(Jet以本地分量存放, 年0–99被靜默改年, 年>=10000報語法錯)
 //  R-DATE-02 任一筆任一欄越界或無效 → 整批reject、資料庫不變(insert、insertBulk、save含autoInsert:false與更新路徑)、error事件恰一次、change不發
 //  R-DATE-03 訊息 invalid data: date is not a valid time in years 100-9999 at [data[k].欄名], 不回顯值

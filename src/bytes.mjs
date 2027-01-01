@@ -1,6 +1,5 @@
 import get from 'lodash-es/get.js'
 import isString from 'lodash-es/isString.js'
-import isarr from 'wsemi/src/isarr.mjs'
 import { isBytes, isBinCol } from 'w-orm-reladb/src/cvBytes.mjs'
 import { isPkCol } from './pk.mjs'
 
@@ -48,7 +47,7 @@ function toBinary(v) {
     }
 
     //以Array.from展開, 令陣列之洞視為undefined而不合
-    if (isarr(v) && Array.from(v).every(Number.isFinite)) {
+    if (Array.isArray(v) && Array.from(v).every(Number.isFinite)) {
         return Buffer.from(v)
     }
 

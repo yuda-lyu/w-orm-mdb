@@ -8,7 +8,7 @@ import withTz from './tools/withTz.mjs'
 import { TZS_NEG, tzProof, wallNum, condVal, condWall, cmpOk } from './tools/floatTools.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-FLOAT-00(日期條件與Jet列之DATE值處於同一浮動空間, 命中 = 牆上時間數值比較; 無時區字串條件與主機時區無關, 固定瞬間之Date/epoch取主機本地分量)與R-FLOAT-03 1.(哨兵不被誤刪)、〈條件(find)之支援範圍〉之系列最低要求①(select命中集合 = delAll實刪集合)
+//spec: sgud/rule/rulebook_float.md之R-FLOAT-00(日期條件與Jet列之DATE值處於同一浮動空間, 命中 = 牆上時間數值比較; 無時區字串條件與主機時區無關, 固定瞬間之Date/epoch取主機本地分量)與R-FLOAT-03 1.(哨兵不被誤刪)、〈條件(find)之支援範圍〉之系列最低要求①(select命中集合 = delAll實刪集合)
 //本檔: 真Jet端到端(公開API select/delAll): 負偏移時區下 delAll({dt:{$lt:今日}}) 不得刪除9999-12-31 23:59:59之哨兵列(資料遺失類); 時區矩陣之全格見unit-float-tz.test.mjs(queryMemory層)
 //註: 時區以withTz於程序內切換(Windows命令列TZ=僅UTC與POSIX名有效); 每個時區先tzProof自證偏移生效
 

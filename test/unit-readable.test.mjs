@@ -781,7 +781,7 @@ if (isWindows()) {
                 }
             })
 
-            it('有效opt只讀標籤一次(判定opt是否為物件, R-STOREOPT-01之3)與所需之14個成員名稱各一次(探針不在有效路徑上多讀)', function() {
+            it('有效opt只讀所需之14個成員名稱各一次, 不讀其標籤與其他Symbol鍵(判定opt是否為物件只看內部槽與自有欄位, R-STOREOPT-01之3; 探針不在有效路徑上多讀)', function() {
                 let keys = []
                 let o = new Proxy(mkO({}), {
                     get(t, k, r) {
@@ -790,8 +790,7 @@ if (isWindows()) {
                     },
                 })
                 wo(o)
-                assert.strict.deepStrictEqual(keys.filter((k) => typeof k !== 'string'), [Symbol.toStringTag], '標籤只讀一次, 不讀其他Symbol鍵')
-                assert.strict.strictEqual(keys.shift(), Symbol.toStringTag, '標籤先於各成員')
+                assert.strict.deepStrictEqual(keys.filter((k) => typeof k !== 'string'), [], '不讀任何Symbol鍵')
                 assert.strict.strictEqual(new Set(keys).size, keys.length, '每個成員名稱只讀一次')
                 assert.strict.deepStrictEqual(keys.sort(), ['autoGenPk', 'cl', 'db', 'fdModels', 'funLog', 'logDetail', 'logging', 'modelType', 'pk', 'queryTimeoutMs', 'storage', 'url', 'useEncryption', 'useStable'])
             })

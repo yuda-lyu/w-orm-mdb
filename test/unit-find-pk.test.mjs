@@ -3,7 +3,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { ALL_TC as ALL, but as butAll, setupFind, runCase } from './unit-find-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WL(系列條件白名單, 第 33 項批 2)、R-FIND-03(castPkFind 僅處理白名單)與 R-PK-03/05
+//spec: sgud/rule/rulebook_find.md 之 R-WL(系列條件白名單, 第 33 項批 2)、R-FIND-03(castPkFind 僅處理白名單)與 sgud/rule/rulebook_pk.md 之 R-PK-03/05
 //本檔: 審計複審之 rv:A(主鍵欄 $not 已移除, 以白名單內運算子表達之可攜寫法)、rv:B(非主鍵欄與 cvFind 分支)、rv:C(主鍵條件位於深層邏輯)、rv2:D($not 與 Op.not 並存已移除)
 //exp: 命中之主鍵(排序後逗號串接), '' 為無命中, 'REJECT' 為應拒收(rej 為訊息須符合之原因); 每列之斷言見 unit-find-setup.mjs 之 runCase
 //註: 註解中「1.0.36」為第 33 項批 2 之前版本之行為, 供破壞性變更對照; 白名單內之可攜寫法以 P 結尾之 key 標示

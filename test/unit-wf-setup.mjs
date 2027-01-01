@@ -9,7 +9,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 
 //unit-wf*之共用層: 系列字串良構檢核契約案例表(wsemi/src/_cvOrmStrCases.mjs)逐案對公開API之測試
 //註: 本檔不含測試案例, 不符mocha之test/*.test.mjs而不被當成測試檔載入
-//註: 規則見CLAUDE_rulebook.md之R-WF(dspec〈一之三〉9., 第66項批2)
+//註: 規則見sgud/rule/rulebook_data.md之R-WF(dspec〈一之三〉9., 第66項批2)
 //註: 案例表之資料表twf由test/assets/worm_wf_def.mdb提供(node toolg/genTestMdbAssets.mjs worm_wf_def.mdb): id TEXT(255) PK, name MEMO
 //註: 案例表API層1305案, 其中gfs(GridFS)150案與doc(固定欄位後端無從[接受後讀回]巢狀結構與任意鍵名)200案本套件略過(this.skip(), 拒收案全數照跑),
 //    再加autoGenPk為false之整輪(id、single、val、order四組)與useStable為false之子集(toctou、order兩組), 逐案各約1.5秒,

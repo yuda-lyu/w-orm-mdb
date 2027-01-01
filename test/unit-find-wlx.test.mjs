@@ -9,7 +9,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { MAX_IN, WHY_ARRBIG, setupWl, readIds, mkW, call, runBoth, wlCases } from './unit-find-wl-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WL(系列條件白名單, dspec〈一之三〉; 本套件 cvOrmFind({ maxIn: 2000, maxList: 999 }))
+//spec: sgud/rule/rulebook_find.md 之 R-WL(系列條件白名單, dspec〈一之三〉; 本套件 cvOrmFind({ maxIn: 2000, maxList: 999 }))
 //本檔: 案例表之外的專屬斷言(R-WL-04 之 3): 壞 find 不載入 model 與不開資料庫檔、$in/$nin 上限 2000、$or/$and 上限 999、
 //castPkFind 輸出仍在白名單內、ids.mdb 覆寫鍵、檢查之值即使用之值、option.instance 與並行
 

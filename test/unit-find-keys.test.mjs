@@ -3,7 +3,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { ALL_TC as ALL, but as butAll, setupFind, runCase } from './unit-find-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WL(系列條件白名單, 第 33 項批 2)與 R-FIND(非主鍵條件依 w-orm-reladb 1.1.10 帳本, 主鍵條件依本套件 R-PK-03/05)
+//spec: sgud/rule/rulebook_find.md 之 R-WL(系列條件白名單, 第 33 項批 2)與 R-FIND(非主鍵條件依 w-orm-reladb 1.1.10 帳本, 主鍵條件依本套件 R-PK-03/05)
 //本檔: S 組(sequelize 名稱與 Symbol, 皆已不在白名單)、K 組(特殊鍵與異常物件)、D 組(DATE)、B 組(BOOLEAN)、PK 組(1.0.35 主鍵行為不得退化),
 //以及 new:SK(嚴格鍵)、new:SY(只有 Symbol 鍵)、new:LN(length 鍵)、new:NE(不可列舉之鍵)、new:DT(dateNoTz)
 //exp: 命中之主鍵(排序後逗號串接), '' 為無命中, 'REJECT' 為應拒收(rej 為訊息須符合之原因); 每列之斷言見 unit-find-setup.mjs 之 runCase

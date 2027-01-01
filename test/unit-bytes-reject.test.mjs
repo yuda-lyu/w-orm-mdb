@@ -194,6 +194,40 @@ if (isWindows()) {
 
     })
 
+    //判定欄型之語句以[v]為別名(getIsBin), 欄名恰為v者亦須判對
+    describe('unit-bytes-reject 欄名恰為v', function() {
+        for (let [t, jetType, declType, v, stored] of [
+            ['宣告為二進位而於Jet為文字', 'TEXT(255)', 'STRING.BINARY', '中a', '中a'],
+            ['二進位', 'LONGBINARY', 'BLOB', Buffer.from([1, 0, 255]), '0100ff'],
+        ]) {
+            it(`B12 ${t}: 依其Jet欄型存入與讀回`, async function() {
+                let env = await setupBytes('bytes-col-v', {
+                    sql: `CREATE TABLE [bt] ([id] TEXT(255) CONSTRAINT [pk] PRIMARY KEY, [v] ${jetType})`,
+                    model: `module.exports = (sequelize, DataTypes) => sequelize.define('bt', {
+    id: { type: DataTypes.STRING, primaryKey: true, allowNull: false },
+    v: { type: DataTypes.${declType} },
+}, { tableName: 'bt' })
+`,
+                })
+                try {
+                    for (let p of PATHS) {
+                        await env.run(['DELETE FROM [bt]'])
+                        let r = await writeBy(env.w, env.run, p, [{ id: 'a', v }])
+                        assert.equal(r.err, undefined, p)
+                        assert.equal([r.res].flat()[0].ok, 1, p)
+                        assert.deepEqual(await env.raw(jetType === 'LONGBINARY' ? ['v'] : []), { a: { id: 'a', v: stored } }, p)
+                        assert.deepEqual((await env.w.selectByPk('a')).v, v, p)
+                    }
+                    let [r] = await env.w.save([{ id: 'a', v }])
+                    assert.deepEqual([r.ok, r.nModified], [1, 0])
+                }
+                finally {
+                    env.clean()
+                }
+            })
+        }
+    })
+
     describe('unit-bytes-reject setter', function() {
         let env = null
         before(async function() {

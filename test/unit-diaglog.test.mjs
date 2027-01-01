@@ -158,6 +158,8 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
             'WOrmMdb.mjs: new Error(`invalid opt.${curName}: must be a readable value`',
             'WOrmMdb.mjs: new Error(`invalid opt.pk: ${whyPk}`',
             'WOrmMdb.mjs: new Error(`invalid opt.${k}: must be a readable value`',
+            //copyBytes.mjs者於複製階段拋出, 由snap改為固定詞彙(rejectIn)後reject, 不轉出
+            'copyBytes.mjs: new Error(\'unreadable bytes\'',
             //readRows.mjs之三者只供模組間判定, 由jet.mjs改為固定詞彙ERR_BAD_RES、ERR_BAD_ROWS後reject, 不轉出
             'readRows.mjs: new Error(\'invalid utf-8\'',
             'readRows.mjs: new Error(\'not a json object\'',

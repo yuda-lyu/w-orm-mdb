@@ -16,7 +16,7 @@ import { isWindows, cleanStorage, getRt } from './unit-setup.mjs'
 //  insert: 已存在者跳過且不覆寫(:269)、全數已存在不得reject(:279)、同批重複僅首筆計入(:280)
 //  insertBulk: 撞既有主鍵整批reject且不寫入(:313)
 //  T6: 未帶有效主鍵依autoGenPk補值或reject(:91、:100), del之無效主鍵該筆ok為0(:114)
-//  w-orm-mdb段之主鍵規則: 見CLAUDE_rulebook.md之R-PK(主鍵等值以Jet為準、依主鍵欄型別正規化、不可能存在之值不送Jet)
+//  w-orm-mdb段之主鍵規則: 見sgud/rule/rulebook_pk.md之R-PK(主鍵等值以Jet為準、依主鍵欄型別正規化、不可能存在之值不送Jet)
 
 
 let nm = 'pkvariant'
@@ -774,7 +774,7 @@ if (isWindows()) {
             })
 
             it('主鍵欄$not與頂層$not已移除(reject); 白名單內之$ne依Jet等值排除, $in之值須為陣列', async function() {
-                //範圍運算子($gt等)依記憶體sqlite比較而為近似, 屬已知限制(CLAUDE_rulebook.md之L2), 不在此斷言
+                //範圍運算子($gt等)依記憶體sqlite比較而為近似, 屬已知限制(sgud/rule/rulebook_pk.md之L2), 不在此斷言
                 let w = ws.users
                 let SEED = [{ id: 'k2', name: 'a' }, { id: 'A1', name: 'b' }, { id: 'abc', name: 'c' }]
                 await seed('users', SEED)

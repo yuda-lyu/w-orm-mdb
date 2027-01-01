@@ -3,7 +3,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { ALL_TK as ALL, but as butAll, setupFind, runCase } from './unit-find-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WL(第 33 項批 2)、R-FIND-03/04 與 R-PK-02/03(整數主鍵: 標準整數字串轉數字、其餘字串與非整數為型別不符)
+//spec: sgud/rule/rulebook_find.md 之 R-WL(第 33 項批 2)、R-FIND-03/04 與 sgud/rule/rulebook_pk.md 之 R-PK-02/03(整數主鍵: 標準整數字串轉數字、其餘字串與非整數為型別不符)
 //本檔: 整數主鍵 k 且 opt.pk 非 id(資料表另有非主鍵文字欄 id), 審計複審之 int:I 組與本輪新增之 new:IK(嚴格鍵)
 //exp: 命中之主鍵(排序後逗號串接), '' 為無命中, 'REJECT' 為應拒收; 每列之斷言見 unit-find-setup.mjs 之 runCase
 

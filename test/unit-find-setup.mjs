@@ -7,7 +7,7 @@ import jetOpen from '../src/jet.mjs'
 
 //unit-find-*之共用層: 條件(find)轉譯測試之資料表、種子與逐列斷言
 //註: 本檔不含測試案例, 不符mocha之test/*.test.mjs而不被當成測試檔載入
-//註: 規則見CLAUDE_rulebook.md之R-FIND(非主鍵條件以w-orm-reladb之cvFind為準, 主鍵條件依R-PK)
+//註: 規則見sgud/rule/rulebook_find.md之R-FIND(非主鍵條件以w-orm-reladb之cvFind為準, 主鍵條件依R-PK)
 
 
 //字串主鍵表tc之資料列: id, name, value, n, dt, b, p$x, length
@@ -153,7 +153,7 @@ function mkW(ctx, fp, ext = {}) {
 /**
  * 執行一列案例並斷言
  *
- * 斷言(CLAUDE_rulebook.md R-FIND〈對應測試〉):
+ * 斷言(sgud/rule/rulebook_find.md R-FIND〈對應測試〉):
  *   1. select命中之主鍵 = exp; exp為'REJECT'者reject且發一次error事件, 其餘不發error事件
  *   2. delAll於種子之新複本恰刪exp之列, 且n = nDeleted = 實刪列數(系列最低要求①: select命中即delAll刪除);
  *      exp為'REJECT'者reject、發一次error事件且資料表不變(系列最低要求②③)

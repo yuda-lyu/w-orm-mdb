@@ -9,7 +9,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 
 //unit-find-wl*之共用層: 系列條件白名單案例表(wsemi/src/_cvOrmFindCases.mjs, 255案)逐案對公開select/delAll之測試
 //註: 本檔不含測試案例, 不符mocha之test/*.test.mjs而不被當成測試檔載入
-//註: 規則見CLAUDE_rulebook.md之R-WL(dspec〈一之三〉, 本套件呼叫cvOrmFind({ maxIn: 2000, maxList: 999 }))
+//註: 規則見sgud/rule/rulebook_find.md之R-WL(dspec〈一之三〉, 本套件呼叫cvOrmFind({ maxIn: 2000, maxList: 999 }))
 //註: 案例表之資料表tw由test/assets/worm_wl_def.mdb提供(node toolg/genTestMdbAssets.mjs worm_wl_def.mdb), 種子取自案例表之seed()
 //註: 案例表255案逐案各約1秒, 分成4個測試檔(unit-find-wl1~4.test.mjs, 以案例序號mod 4分配)令mocha --parallel並行
 
@@ -185,7 +185,7 @@ function expOf(c) {
 
 
 /**
- * 執行一案並斷言(CLAUDE_rulebook.md R-WL-04 之 1、2)
+ * 執行一案並斷言(sgud/rule/rulebook_find.md R-WL-04 之 1、2)
  *
  *   對應dspec〈一之三〉與審計方案 §7.1:
  *   - OK/ALL: select(find)命中 = 預期ids(依族別: mdb覆寫 ?? sql); delAll於種子之新複本刪除之集合 = select命中之集合, n = nDeleted = 實刪列數(系列最低要求①); 不發error事件

@@ -53,9 +53,14 @@ describe('一列與無數據之判定(R-ROWSHAPE-01)', function() {
         })
     }
 
-    it('沒有自有欄位而帶標籤之內建物件不是一列; 帶自有欄位者不看標籤', function() {
-        for (let v of [new URL('http://a'), new Blob(['a']), new AbortController()]) {
-            assert.equal(isRow(v), false)
+    //何者為內建物件之全部種類見unit-hasrows(與w-orm系列各套件共用), 此處只驗copyRows與chkRows亦依之
+    it('Blob、File、URL、DOMException等執行環境之物件不是一列, 不論有無自有欄位; 帶自有欄位之一般物件不看標籤', function() {
+        for (let mkV of [() => new URL('http://a'), () => new Blob(['a']), () => new File(['a'], 'a.txt'), () => new AbortController(), () => new DOMException('a')]) {
+            for (let v of [mkV(), Object.assign(mkV(), { id: 'a' })]) {
+                assert.equal(isRow(v), false)
+                assert.equal(hasRows(v), false)
+                assert.equal(chkRows(copyRows([{ id: 'a' }, v], 'id')), 'invalid data[1]: must be an object')
+            }
         }
         assert.equal(isRow({ id: 'a', [Symbol.toStringTag]: 'Map' }), true)
         assert.equal(isRow(Object.assign(withTag({}, boom), { id: 'a' })), true)
@@ -159,14 +164,22 @@ describe('複本對繼承之存取器之遮蔽(R-OWNDATA-01)', function() {
         assert.deepEqual([r.hi(), r.constructor, r instanceof U, Object.getOwnPropertyNames(r)], ['a!', U, true, ['id']])
     })
 
-    it('原型鏈上有Proxy者: 一般物件之原型改為Object.prototype, 陣列、Map、Set、Date維持其種類', function() {
+    it('原型鏈上有Proxy者(T15.4): 一般物件之原型改為Object.prototype, 陣列、Map、Set、Date與位元組值改為本領域同類之原型, 不執行其陷阱', function() {
         let r = copyRows({ id: 'a', o: Object.assign(Object.create(new Proxy({}, { ownKeys: boom })), { v: 1 }) }, 'id')
         assert.equal(Object.getPrototypeOf(r.o), Object.prototype)
         assert.deepEqual(r.o, { v: 1 })
-        for (let C of [Array, Map, Set, Date]) {
-            class X extends C {}
-            Object.setPrototypeOf(X.prototype, new Proxy(Object.create(C.prototype), {}))
-            assert.ok(copyRows({ id: 'a', o: new X() }, 'id').o instanceof X, C.name)
+
+        //不含get: 深層複製須讀取constructor以得同類之複本, 該陷阱拋錯者整批拒絕(unit-callsnap)
+        let traps = { ownKeys: boom, getPrototypeOf: boom, getOwnPropertyDescriptor: boom }
+        for (let [C, mkV] of [[Array, () => [1]], [Map, () => new Map([['k', 1]])], [Set, () => new Set([1])], [Date, () => new Date(5)], [Uint8Array, () => new Uint8Array([1, 2])], [ArrayBuffer, () => new ArrayBuffer(2)]]) {
+
+            //直接為原型者, 與其前另有一層(子類別)者
+            for (let mkProto of [() => new Proxy(C.prototype, traps), () => Object.create(new Proxy(C.prototype, traps))]) {
+                let v = Object.setPrototypeOf(mkV(), mkProto())
+                let { o } = copyRows({ id: 'a', o: v }, 'id')
+                assert.equal(Object.getPrototypeOf(o), C.prototype, C.name)
+                assert.deepEqual(o, mkV(), C.name)
+            }
         }
     })
 
@@ -176,6 +189,28 @@ describe('複本對繼承之存取器之遮蔽(R-OWNDATA-01)', function() {
         assert.deepEqual(Reflect.ownKeys(copyRows(v, 'id')).filter((x) => Object.prototype.propertyIsEnumerable.call(copyRows(v, 'id'), x)), ['id', k])
         assert.equal(Object.prototype.toString.call(copyRows(v, 'id')), '[object Object]')
         assert.equal(v[Symbol.toStringTag], 'X')
+
+        //訂閱函數可改寫、刪除所收到之列之欄位, 與一般物件相同
+        assert.deepEqual(Object.getOwnPropertyDescriptor(copyRows(v, 'id'), 'id'), { value: 'a', writable: true, enumerable: true, configurable: true })
+    })
+
+    it('不能讀取之位元組值: 於列、巢狀、陣列內者, 與直接為陣列之元素者, 皆拋錯', function() {
+        let gone = () => {
+            let v = new Uint8Array(4)
+            structuredClone(v.buffer, { transfer: [v.buffer] })
+            return v
+        }
+        let short = () => { //緩衝區縮小後, 所指之範圍已不在其內
+            let ab = new ArrayBuffer(8, { maxByteLength: 8 })
+            let v = new Uint8Array(ab, 4, 4)
+            ab.resize(2)
+            return v
+        }
+        for (let mkV of [gone, short]) {
+            for (let data of [{ id: 'a', v: mkV() }, [{ id: 'a', o: { l: [mkV()] } }], [{ id: 'a' }, mkV()]]) {
+                assert.throws(() => copyRows(data, 'id'), { message: 'unreadable bytes' })
+            }
+        }
     })
 
     it('不複製而仍為原物件者不被改動', function() {

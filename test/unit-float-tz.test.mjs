@@ -7,7 +7,7 @@ import { TZS, TZS_NEG, tzProof, mkLocal, wallNum, wallMs, wallOfInstantIn, condV
 import { queryMemory } from '../src/queryMemory.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-FLOAT(非主鍵日期條件之浮動時間; 第87項B4)。事實出處: Jet 4.0之DATETIME為無時區牆上時間(select回傳2026-01-01T00:00:00), 無夏令
+//spec: sgud/rule/rulebook_float.md之R-FLOAT(非主鍵日期條件之浮動時間; 第87項B4)。事實出處: Jet 4.0之DATETIME為無時區牆上時間(select回傳2026-01-01T00:00:00), 無夏令
 //  R-FLOAT-00 日期條件(字串、Date、epoch)與Jet列之DATE值於記憶體過濾表處於同一浮動空間, 命中判定 = 牆上時間之數值比較(無時區字串條件與主機時區無關; 固定瞬間之Date/epoch/帶時區字串取主機本地分量, 其牆上意義隨主機時區而異, 見LFL2)
 //  R-FLOAT-01② DATE欄資料值經toFloating換算, 失敗(null)整批拒收, 不得以原值或NULL代入; null/undefined不動
 //  R-FLOAT-01① select之內容仍為Jet原值(字串), 輸入之data不被改動

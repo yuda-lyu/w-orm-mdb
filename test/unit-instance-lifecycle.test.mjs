@@ -5,7 +5,7 @@ import wo from '../src/WOrmMdb.mjs'
 import { isWindows, setupStorage, cleanStorage, mkOpt } from './unit-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-LIFE(sequelize實例生命週期, LW7已解)
+//spec: sgud/rule/rulebook_data.md之R-LIFE(sequelize實例生命週期, LW7已解)
 //  R-LIFE-1 initAdodb回傳之實例自帶其sequelize, close只關自己的且冪等; 不再有實例層共用之sequelize變數
 //  R-LIFE-2 7個函數之內部自動初始化者於finally關閉自己建立的實例(useStable:false並行亦然)
 //  R-LIFE-3 model匯入失敗時initSequelize建立之Sequelize亦關閉

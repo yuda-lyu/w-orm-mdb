@@ -7,12 +7,12 @@ import { RANGES_IGN } from './jetIgn.mjs'
 
 //主鍵之型別判定、正規化與等值判定之輔助
 //
-//本模組為[何謂字串型別/有效主鍵/主鍵等值]之唯一擁有者, 其他模組不得另寫同類判定(見CLAUDE_rulebook.md之R-PK)。
+//本模組為[何謂字串型別/有效主鍵/主鍵等值]之唯一擁有者, 其他模組不得另寫同類判定(見sgud/rule/rulebook_pk.md之R-PK)。
 //主鍵等值一律以Jet唯一索引之判定為準, 本模組只負責:
 //  1. normPk: 依主鍵欄型別正規化主鍵值, 並判定無效、型別不符與不可能存在
 //  2. kFast: 快速對應鍵, 只會少判不會多判, 對不上者另以Jet之=查詢判定(insert撞鍵核對與select/delAll之主鍵條件共用)
 //  3. castPkFind: 把查詢條件(normFind回傳之複本)內之主鍵等值類條件改寫為[命中列之序號集合], 序號集合由呼叫端以Jet判定後提供;
-//     主鍵以外之條件原樣保留, 交w-orm-reladb之cvFind轉譯(見CLAUDE_rulebook.md之R-FIND)
+//     主鍵以外之條件原樣保留, 交w-orm-reladb之cvFind轉譯(見sgud/rule/rulebook_find.md之R-FIND)
 //
 //Jet 4.0之字串等值(已實測): 不分大小寫(含非ASCII)、忽略尾端半形空白、忽略全半形寬度與平片假名、ß視同ss、ς視同σ, 且忽略增補平面字元;
 //WHERE不轉型(文字欄以數字比對、數值欄以字串比對皆回報型別不符), INSERT則自動轉型。
@@ -79,7 +79,7 @@ function getPkType(attrs, pk) {
 /**
  * 主鍵值若為字串, 回傳其不良構之原因(含NUL: SQL文字於NUL被截斷; 含孤立代理: 經exe之UTF-8轉換被換為U+FFFD而改鍵), 合格或非字串回傳null
  *
- * 註: 判定單一擁有者為wsemi之chkOrmStr(第66項, 見CLAUDE_rulebook.md之R-WF), 預設一併檢NUL(主鍵與find同標準)
+ * 註: 判定單一擁有者為wsemi之chkOrmStr(第66項, 見sgud/rule/rulebook_data.md之R-WF), 預設一併檢NUL(主鍵與find同標準)
  * 註: 只收原始值(第557項, R-PKGIVEN): String包裝物件非字串, 與normPk一致, 不拆包裝物件(wsemi 1.9.69起判斷函數只收原始值, 同一原則)
  * 註: 回傳原因為固定詞彙(不回顯值), 供呼叫端組成invalid id: 原因 at [data[索引].主鍵欄]
  *
@@ -238,7 +238,7 @@ function putProp(o, k, v) {
  *
  * 註: 一般物件之判定一律用wsemi之isPlainObj(第789項起, 原自寫版已刪除; 只看原型: Object.prototype、null或他realm之原生Object原型, 判型拋錯者為false而不拋錯);
  * 查詢條件之判定與走訪不得用wsemi之isobj與lodash之each/keys: 具數值length之物件會被當成陣列樣迭代,
- * Symbol鍵與不可列舉之鍵會被丟棄, 條件因而變成{}而使delAll刪光全表(見CLAUDE_rulebook.md之R-FIND-02)
+ * Symbol鍵與不可列舉之鍵會被丟棄, 條件因而變成{}而使delAll刪光全表(見sgud/rule/rulebook_find.md之R-FIND-02)
  *
  * @ignore
  */
@@ -255,7 +255,7 @@ function isOpObj(c) {
 /**
  * 改寫查詢條件內之主鍵條件
  *
- * 註: 輸入為WOrmMdb.mjs之normFind(wsemi之cvOrmFind)回傳之複本, 已在系列條件白名單內(見CLAUDE_rulebook.md之R-WL): 欄位等值、$eq $ne $gt $gte $lt $lte $in $nin、文件層$and $or,
+ * 註: 輸入為WOrmMdb.mjs之normFind(wsemi之cvOrmFind)回傳之複本, 已在系列條件白名單內(見sgud/rule/rulebook_find.md之R-WL): 欄位等值、$eq $ne $gt $gte $lt $lte $in $nin、文件層$and $or,
  * 純量為字串、有限數字、布林、Date、null; 本函數在複本上單趟走訪, 每個值只讀一次
  * 註: 主鍵等值類條件(隱含等值、$eq、$ne、$in、$nin)改寫為原列序號欄wi之$in/$nin,
  * 序號集合以佔位陣列置於條件內並列於回傳之slots(各含正規化後之主鍵值vals與佔位陣列is), 呼叫端以Jet判定命中列後以fillPkSlots就地填入,

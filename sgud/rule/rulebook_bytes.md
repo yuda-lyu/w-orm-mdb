@@ -5,7 +5,7 @@
 ### R-BYTES-00 單一擁有者與站點全集
 
 - `isBytes`(位元組值)、`isBinCol`(model 宣告為二進位)取自 w-orm-reladb 之 `src/cvBytes.mjs`(其 R39;依賴下限 1.1.107 已匯出),本套件不另備。
-- 檢核與換算只在 `src/bytes.mjs`:`copyBytes`(複製)、`getDeclBins`(宣告為二進位之欄,主鍵欄除外)、`toBinary`(存入值換為 `Buffer`)、`cvRowBytes`(一列之檢核與換算)、`cvReadBins`(讀回之 base64 換為 `Buffer`)。
+- 檢核與換算只在 `src/bytes.mjs`(複製在 `src/copyBytes.mjs`,w-orm 系列共用,規則見統一規格 T15.3):`getDeclBins`(宣告為二進位之欄,主鍵欄除外)、`toBinary`(存入值換為 `Buffer`)、`cvRowBytes`(一列之檢核與換算)、`cvReadBins`(讀回之 base64 換為 `Buffer`)。
 - 是否於 Jet 為二進位之判定只在 `src/getCmd.mjs` 之 `getIsBin`(語句)與 `isBinRow`(判讀);位元組之 SQL 常值只由 `escVal` 產生。
 - `toBinary` 不改用該檔之 `toBuffer`:有效之值(位元組值、字串、有限數字之陣列)兩者結果相同,無效者不同——`toBinary` 回 `null` 而由 `cvRowBytes` 拒絕,`toBuffer` 不檢核所給之值,陣列之洞、`NaN`、`Infinity` 與非數字元素存成 0 或轉為數字,類陣列物件、`Date` 存成錯值,其餘拋 `TypeError`(65 種值比對,29 種相同、36 種不同)。w-orm-reladb 由 sequelize 與資料庫拒絕這些值,本套件自行產生 SQL,沒有該道檢核。
 - 寫入站點 3、讀取站點 3:
@@ -46,7 +46,7 @@
 - 訊息:`invalid data: <上表之句> at [data[<k>].<欄>]`,固定詞彙,不回顯值。同批多筆不合者取索引最小者,一列內依 model 宣告之欄位順序(同 R-DATE-03)。
 - `insert`、`insertBulk`:整批 reject,不寫入任何一筆,`error` 事件一次。`save`:該筆 `{ n: 1, nInserted: 0, nModified: 0, ok: 0, err }`,同批其餘筆照常;`autoInsert: false` 且不存在者亦同。
 - 次序:`chkWf` → `procPk` → `chkBytes` → `chkDates` → 寫入。先於 `chkDates`,令日期欄之位元組值於 `save` 為該筆失敗而非整批 reject;已定為 `ok: 0` 之列不再檢查日期(R-DATE-02)。
-- 本套件不執行 model 之 setter 與 hook,所給之值即存入之值,故以所給之值判定。
+- **本套件不執行 model 之 setter 與 hook,亦不採用其預設值**:所給之值即存入之值,故以所給之值判定;未給之欄不寫入,於資料庫為空值。依據:model 只供取欄位定義(`rawAttributes` 之 `type`、`primaryKey`、`field`),寫入語句由 `src/getCmd.mjs` 依所給之列產生,不建立 sequelize 之資料實例。因此 w-orm-reladb 對三者所設之 `Blob` 與位元組值之處置(其 R39)於本套件無對應之路徑。以真 Jet 驗(2027-01-01):來源〔所給、setter、hook、預設值〕× 值〔`Blob`、`Uint8Array`、`ArrayBuffer`、`Buffer`〕× 欄型〔二進位、文字、數值〕× 四條寫入路徑,192 格。
 - 非資料表欄位之鍵不寫入,其值不檢核。
 - 事件所帶之 `data` 為呼叫端所給之值,不是換算後之 `Buffer`。
 - 只在宣告為二進位之欄有給值時,多啟動一次執行檔查欄型;其他寫入之往返次數不變。
@@ -65,8 +65,8 @@
 
 ### R-BYTES-05 以呼叫當下之位元組存入
 
-- 各列之位元組值由 `copyRows` 經 wsemi `cloneData` 深層複製,含 `SharedArrayBuffer`、`BigInt64Array`、`BigUint64Array`、`Float16Array`,複本不與呼叫端共用記憶體;經打包之 `dist` 亦同(測試於子行程造出相同條件,`unit-bytes`〈B15 打包後之dist之條件下 …〉)。(2026-12-29:原自備之 `copyBytes` 已移除。)
-- 緩衝區已分離(`ArrayBuffer` 已轉移)者無法複製,整批拒絕 `invalid data: must be a readable value`,`error` 事件恰一次。
+- 各列之位元組值由 `copyRows` 以 `src/copyBytes.mjs`(內部用 wsemi `cloneData`)複製,含 `SharedArrayBuffer`、`BigInt64Array`、`BigUint64Array`、`Float16Array`,複本不與呼叫端共用記憶體;經打包之 `dist` 亦同(測試於子行程造出相同條件,`unit-bytes`〈B15 打包後之dist之條件下 …〉)。
+- 不能讀取者(緩衝區已分離,或已縮小至容不下所指範圍;T15.3 第 2 項)不論位於何種欄位、是否在巢狀值內,於複製時即整批拒絕 `invalid data: must be a readable value`:`error` 事件恰一次,不載入 model,不啟動執行檔。
 - 來自他領域(vm、jest)之 `ArrayBuffer`、`SharedArrayBuffer`、型別陣列同本領域之值。
 
 ### R-BYTES-06 條件
@@ -95,6 +95,8 @@
 |---|---|
 | 換算、分類(含引號內之文字)、上限之純函數;R-BYTES-01 查詢之時機與失敗;R-BYTES-05(替身實例) | `test/unit-bytes.test.mjs` |
 | R-BYTES-02、03、04、06(真 Jet;四條寫入路徑,加密檔與未加密檔) | `test/unit-bytes-store.test.mjs` |
-| R-BYTES-02 之拒絕、宣告不符、setter 與 hook 不執行(真 Jet) | `test/unit-bytes-reject.test.mjs` |
+| R-BYTES-02 之拒絕、宣告不符、欄名恰為 `v`(判定欄型之語句以之為別名)、setter 與 hook 不執行(真 Jet) | `test/unit-bytes-reject.test.mjs` |
+| R-BYTES-02 之來源(所給、setter、hook、預設值)192 格(真 Jet) | `test/unit-bytes-source.test.mjs` |
+| R-BYTES-05 之緩衝區已分離、已縮小,不啟動執行檔(替身實例) | `test/unit-callsnap.test.mjs`;複製本身 `test/unit-copybytes.test.mjs`(共用) |
 
 共用層 `test/unit-bytes-setup.mjs` 不含案例;應存之位元組由其逐案明列,存入內容以 Jet 直接取回核對。

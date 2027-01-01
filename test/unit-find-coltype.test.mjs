@@ -8,7 +8,7 @@ import jetOpen from '../src/jet.mjs'
 import { isWindows } from './unit-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-FLOAT-07(條件引用model宣告為非白名單欄型之欄一律拒收; 原LFL5〔TIME〕、LFL7)
+//spec: sgud/rule/rulebook_float.md之R-FLOAT-07(條件引用model宣告為非白名單欄型之欄一律拒收; 原LFL5〔TIME〕、LFL7)
 //  白名單欄型 = reladb getColKind 之str(STRING TEXT CHAR CITEXT UUID)、int(INTEGER BIGINT SMALLINT MEDIUMINT TINYINT)、num(FLOAT REAL DOUBLE DECIMAL NUMBER)、date(DATE)、dateonly(DATEONLY)、bool(BOOLEAN)
 //  T1 條件(含巢狀$and/$or、屬性名或資料庫欄名、任一運算子與值形式、null)引用被宣告為其他欄型(any: TIME ENUM JSON JSONB BLOB UUIDV1 UUIDV4 NOW ARRAY RANGE GEOMETRY GEOGRAPHY HSTORE INET CIDR MACADDR TSVECTOR)之欄者,
 //     select與delAll一律整批reject, 訊息固定為[invalid find: column type <型別> is not supported at [路徑]]

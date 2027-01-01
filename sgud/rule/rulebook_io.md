@@ -112,7 +112,7 @@
 
 1. **未給**:`opt` 與五鍵為 `undefined`、`null` 者取預設。
 2. **五鍵無效**:給了而不是有內容之字串者拋 `invalid opt.<鍵>: must be a non-empty string`。只有空白之字串為有內容。
-3. **`opt` 無效**:給了而不是物件者拋 `invalid opt: must be an object`。類別實例、無原型物件、模組命名空間、自訂標籤之物件與 `Proxy` 照收,繼承之鍵照讀;陣列、函數、`Map`、`Date`、包裝物件等內建型別不收。
+3. **`opt` 無效**:給了而不是物件者拋 `invalid opt: must be an object`。類別實例、無原型物件、模組命名空間、自訂標籤之物件與 `Proxy` 照收,繼承之鍵照讀;陣列、函數與內建型別(`Map`、`Date`、包裝物件、`Blob`、`File`、`DOMException` 等)不收,不看其標籤(統一規格 T15.5)。
 4. **時機與訊息**:建構時同步拋 `Error`,先於任何檔案、資料夾與執行檔之動作;固定詞彙,不回顯輸入值;不改寫呼叫端之 `opt`。不可讀者(R-READABLE)、孤立代理(R-WF)、`opt.url` 解析失敗(R-DIAG-06、R-URLCRED-01)之訊息不變。
 5. **次序**:不可讀者先報;其後依 db、cl、url、storage、fdModels 之序檢核本規則與孤立代理,再後為 `pk` 之孤立代理、`useEncryption` 不可讀、`opt.url` 之解析。每鍵只讀一次,檢核之值即使用之值。
 6. **以點結尾**:`opt.storage`、`opt.fdModels` 之任一段(以 `/` 與 `\` 分段)以點結尾者拋 `must not end with a dot`;段落為 `.`、`..` 者照收。Windows 開檔時去除該點,`k.` 與 `k` 為同一檔(實測)。`opt.url`、`opt.db`、`opt.cl` 不套:前二者不組成路徑,`opt.cl` 之後另接副檔名,可否作檔名由 R-MODELNAME 檢核。
@@ -135,9 +135,19 @@
 | `select`、`selectByPk`、`insert`、`insertBulk`、`save`、`del`、`delAll` 之 `option` | 只有 `instance`(`init()` 所得之實例,其位置於建構時已定)與 `returnList`、`autoInsert` | 不適用 |
 | `WOrmMdb.ensureBins(opt)` | 執行檔之快取位置,非資料之位置 | 不適用,由 wsemi `fsEnsureBins` 檢核 |
 
-- **單一擁有者**:`w-orm-reladb/src/chkStoreOpt.mjs` 之 `chkOpt`、`getLoc`,本套件直接匯入而不另備;不套 6 者由呼叫端以 `getLoc` 之第 4 引數(`noPath`)指定。7 之 `chkFileName` 在 `src/WOrmMdb.mjs`,與 w-orm-reladb 之同名函數同判準(該套件未匯出,回饋 #21)。
-- **測試案例表**:`test/tools/storeOptCases.mjs` 逐字複製自 w-orm-reladb 之同名檔(系列各套件同一份,該檔不隨 npm 包發布),改動時須各套件同步。
-- **盤點**:`rg -n "chkOpt\(|getLoc\(" src/WOrmMdb.mjs` → `chkOpt(` 1 處(先於各鍵之讀取)、`getLoc(` 7 處(`storage` 2、其餘四鍵各 1、`genModelsByTabs` 1)。
+路徑於呼叫當時定案之站點全集(11;2027-01-01 核對):
+
+| 收路徑或組路徑之處 | 何時成為絕對路徑 |
+|---|---|
+| `opt.storage`(`src/WOrmMdb.mjs`) | 建構時,檢核後以 `path.resolve` 轉;其後 `createStorage`、`init`、七個函數與交給執行檔者只用該值 |
+| `opt.fdModels`(`src/WOrmMdb.mjs`) | 同上;`src/queryMemory.mjs` 找 model 檔時所用者已是絕對路徑 |
+| `genModelsByTabs` 之 `fd` | 不轉:w-orm-reladb 之該函數為同步函數,返回前已寫完各檔 |
+| `WOrmMdb.ensureBins` 之快取位置 | 由 wsemi `fsEnsureBins` 處置 |
+| 中介檔之資料夾(`src/jet.mjs`、`src/readRows.mjs`) | 非使用端所給之引數,取自作業系統之暫存資料夾 |
+
+- **單一擁有者**:`w-orm-reladb/src/chkStoreOpt.mjs` 之 `chkOpt`、`getLoc` 與 `w-orm-reladb/src/chkFileName.mjs`(7),本套件直接匯入而不另備;不套 6 者由呼叫端以 `getLoc` 之第 4 引數(`noPath`)指定。`opt` 是否為物件(3)依統一規格 T15.5。
+- **測試案例表**:`test/tools/storeOptCases.mjs` 為系列共用檔(統一規格 T15.1;不隨 npm 包發布),改動時須各套件同步。
+- **盤點**:`rg -n "chkOpt\(|getLoc\(" src/WOrmMdb.mjs` → `chkOpt(` 1 處(先於各鍵之讀取)、`getLoc(` 6 處(`storage` 2、其餘四鍵各 1)。
 
 ## R-URLCRED-01 網址內之帳號與密碼
 
@@ -209,7 +219,7 @@
 | R-PATH-01 | `test/unit-path-keys.test.mjs`(純函數、替身實例、原始碼掃描) |
 | R-SAVESAME-01 | `test/unit-save.test.mjs` |
 | R-STORAGE-01 | `test/unit-create-storage-kind.test.mjs`、`test/unit-create-storage.test.mjs` |
-| R-STOREOPT-01 | `test/unit-storeopt.test.mjs`(五鍵 × 無效值 15 種、`opt` 35 種、名稱、未給、照收之 `opt` 形式、次序、每鍵讀取次數、`genModelsByTabs` 之 `fd`;每一拒絕案同時斷言沒有建出檔案、沒有採用任何位置;觀察工具 `test/tools/storeOptWatch.mjs`)、`test/unit-wellformed.test.mjs`、`test/unit-readable.test.mjs` |
+| R-STOREOPT-01 | `test/unit-storeopt.test.mjs`(五鍵 × 無效值 15 種、`opt` 42 種、名稱、未給、照收之 `opt` 形式、次序、每鍵讀取次數、`genModelsByTabs` 之 `fd`、每次呼叫後立即改變工作目錄;每一拒絕案同時斷言沒有建出檔案、沒有採用任何位置;觀察工具 `test/tools/storeOptWatch.mjs`)、`test/unit-wellformed.test.mjs`、`test/unit-readable.test.mjs` |
 | R-URLCRED-01 | `test/unit-urlcred.test.mjs`(真 Jet 建檔與重新開啟)、`test/unit-urlerr.test.mjs` |
 | R-EVCOPY-01、R-ERRMSG-01 | `test/unit-event-copy.test.mjs`(V3 為五個寫入函數 × 成功與失敗)、`test/unit-event.test.mjs` |
 | R-ROWFORM-01 | `test/unit-rowforms.test.mjs`(本套件與 w-orm-reladb 對照;F4 只有一列、F5 同一物件多次) |

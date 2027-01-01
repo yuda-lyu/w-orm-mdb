@@ -10,7 +10,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import withTz from './tools/withTz.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-DATE(寫入DATE欄之日期範圍與字串正規化), 事實出處為Jet 4.0實測:
+//spec: sgud/rule/rulebook_data.md之R-DATE(寫入DATE欄之日期範圍與字串正規化), 事實出處為Jet 4.0實測:
 //  Jet DATETIME以本地時間分量存放, 範圍為本地0100-01-01至9999-12-31T23:59:59; 年0–99被兩位數年規則靜默改年, 年>=10000報語法錯
 //  R-DATE-01 範圍為本地年100–9999(不是UTC年); R-DATE-04 檢查之值即使用之值; R-DATE-05 字串之正規化(O1)與拒收
 //本檔: 一、純函數(無Jet); 二、Jet對照組——對每個(時區, 瞬間)先讓真Jet判定「寫入後存值是否等於寫入之本地分量」, 再要求inJetDate與之相同

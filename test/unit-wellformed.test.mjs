@@ -7,7 +7,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { mk, msgOf, setupWf, freshWo } from './unit-wf-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WF(字串良構檢核, dspec〈一之三〉9., 第66項批2)
+//spec: sgud/rule/rulebook_data.md 之 R-WF(字串良構檢核, dspec〈一之三〉9., 第66項批2)
 //本檔: 案例表(unit-wf1~6)之外的專屬斷言: 純函數、建構設定、escVal最後防線、預檢先於初始化(匯入model)、
 //呼叫當下複製(snap)、檢查之值即使用之值(繼承存取器)、去回顯、站點掃描
 //註: 案例表之資料表twf由test/assets/worm_wf_def.mdb提供, 另以worm_pk_def.mdb之ipk(整數主鍵)驗型別不符訊息

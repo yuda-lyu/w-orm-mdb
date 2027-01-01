@@ -381,7 +381,76 @@ describe('unit-storeopt', function() {
         }
     })
 
-    it('規則11 建構後改變工作目錄: model取自原資料夾, 資料庫檔為原處', function() {
+    //甲夾為建構與呼叫時之工作目錄, 乙夾有同名之資料庫檔與model檔; 每次呼叫後立即切換到乙夾
+    for (let [t, isAbs] of [['相對路徑', false], ['絕對路徑', true]]) {
+        it(`規則11 真Jet: 給${t}, 每次呼叫後立即切換到有同名項目之資料夾, 各函數皆只讀寫原處(只限Windows)`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            this.timeout(120000)
+            let [a, b] = ['a', 'b'].map((v) => path.join(root, `cwd-${isAbs}`, v))
+            for (let d of [a, b]) {
+                fs.mkdirSync(path.join(d, 'md'), { recursive: true })
+            }
+            fs.copyFileSync('./models/users.js', path.join(a, 'md', 'users.js'))
+            fs.writeFileSync(path.join(b, 'md', 'users.js'), 'throw new Error(\'the model in the other folder is loaded\')', 'utf8')
+
+            //乙夾之同名資料庫有同名之表與一列, 若誤用乙夾, 讀寫皆會成功而結果不同
+            let jetOpen = (await importSrc('jet.mjs')).default
+            let fpB = path.join(b, 'k.mdb')
+            assert.equal(await WOrmMdb({ url: 'mdb://:', cl: 'users', storage: fpB }).createStorage(), 'created')
+            let sqlTab = 'CREATE TABLE [users] ([id] TEXT(255) CONSTRAINT [pk] PRIMARY KEY, [name] TEXT(255), [value] DOUBLE)'
+            await jetOpen({ path: fpB }).execute(sqlTab)
+            await jetOpen({ path: fpB }).execute('INSERT INTO [users] ([id], [name]) VALUES (\'other\', \'b\')')
+            let bytesB = fs.readFileSync(fpB)
+
+            let at = (v) => isAbs ? path.join(a, v) : `./${v}`
+            let r = runCode(src, a, `
+                let [a, b] = ${JSON.stringify([a, b])}
+                let w = WOrm({ url: 'mdb://:', cl: 'users', fdModels: ${JSON.stringify(at('md'))}, storage: ${JSON.stringify(at('k.mdb'))}, funLog: () => {} })
+                let go = async (fun) => {
+                    process.chdir(a)
+                    let pm = fun()
+                    process.chdir(b)
+                    return await pm
+                }
+                r = {}
+                r.create = await go(() => w.createStorage())
+                r.again = await go(() => w.createStorage())
+                await (await import(new URL('./jet.mjs', process.argv[1]).href)).default({ path: a + '/k.mdb' }).execute(${JSON.stringify(sqlTab)})
+                r.insert = await go(() => w.insert([{ id: 'k1', name: 'x' }, { id: 'k2', name: 'y' }, { id: 'k3', name: 'z' }]))
+                r.insertBulk = await go(() => w.insertBulk([{ id: 'k4', name: 'w' }]))
+                r.save = await go(() => w.save([{ id: 'k1', name: 'x2' }]))
+                r.del = await go(() => w.del([{ id: 'k2' }]))
+                r.delAll = await go(() => w.delAll({ name: 'z' }))
+                r.select = (await go(() => w.select())).map((v) => [v.id, v.name]).sort()
+                r.selectByPk = (await go(() => w.selectByPk('k1'))).name
+                r.init = await go(async () => {
+                    let i = await w.init()
+                    await i.close()
+                    return i.err
+                })
+                await go(async () => w.genModelsByTabs(${JSON.stringify(at('gen'))}, { t: { id: { type: 'STRING', pk: true } } }))`)
+            assert.deepEqual(r, {
+                create: 'created',
+                again: 'existed',
+                insert: { n: 3, nInserted: 3, ok: 1 },
+                insertBulk: { n: 1, nInserted: 1, ok: 1 },
+                save: [{ n: 1, nInserted: 0, nModified: 1, ok: 1 }],
+                del: [{ n: 1, nDeleted: 1, ok: 1 }],
+                delAll: { n: 1, nDeleted: 1, ok: 1 },
+                select: [['k1', 'x2'], ['k4', 'w']],
+                selectByPk: 'x2',
+                init: null,
+            })
+            let list = (d) => fs.readdirSync(d, { recursive: true }).sort()
+            assert.deepEqual(list(a), ['gen', path.join('gen', 't.js'), 'k.mdb', 'md', path.join('md', 'users.js')])
+            assert.deepEqual(list(b), ['k.mdb', 'md', path.join('md', 'users.js')])
+            assert.equal(fs.readFileSync(fpB).equals(bytesB), true)
+        })
+    }
+
+    it('規則11 建構後改變工作目錄: model取自原資料夾', function() {
         let d = path.join(root, 'cwd')
         fs.mkdirSync(path.join(d, 'other'), { recursive: true })
         fs.mkdirSync(path.join(d, 'md'))

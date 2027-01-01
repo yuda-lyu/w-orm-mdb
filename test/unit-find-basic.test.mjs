@@ -2,7 +2,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { ALL_TC as ALL, but as butAll, setupFind, runCase } from './unit-find-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WL(系列條件白名單, 第 33 項批 2)與 R-FIND(非主鍵條件依 w-orm-reladb 1.1.10 帳本, 主鍵條件依本套件 R-PK-03/05)
+//spec: sgud/rule/rulebook_find.md 之 R-WL(系列條件白名單, 第 33 項批 2)與 R-FIND(非主鍵條件依 w-orm-reladb 1.1.10 帳本, 主鍵條件依本套件 R-PK-03/05)
 //本檔: F 組(find 之形式)、V 組(欄位直給之值)、O 組(比較運算子)
 //exp: 命中之主鍵(排序後逗號串接), '' 為無命中, 'REJECT' 為應拒收; 每列之斷言見 unit-find-setup.mjs 之 runCase
 

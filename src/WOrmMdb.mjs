@@ -37,6 +37,7 @@ import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import _genModelsByTabs from 'w-orm-reladb/src/genModelsByTabs.mjs'
 import { ownErr, markOwnErr, isOwnErr } from 'w-orm-reladb/src/ownErr.mjs'
 import { chkOpt, getLoc } from 'w-orm-reladb/src/chkStoreOpt.mjs'
+import chkFileName from 'w-orm-reladb/src/chkFileName.mjs'
 import {
     getSelectAll,
     getSelectByPk,
@@ -80,7 +81,7 @@ const nPkPerExact = 50
 const nPkPerEqual = 40
 
 
-//條件(find)之$in/$nin長度上限(單一陣列), 亦為整個find內相異主鍵值之總數上限: 主鍵值需由Jet逐筆以=判定(約1.6ms/個), 2000筆約3.6秒(見CLAUDE_rulebook.md之R-WL-00)
+//條件(find)之$in/$nin長度上限(單一陣列), 亦為整個find內相異主鍵值之總數上限: 主鍵值需由Jet逐筆以=判定(約1.6ms/個), 2000筆約3.6秒(見sgud/rule/rulebook_find.md之R-WL-00)
 const MAX_IN = 2000
 
 
@@ -113,10 +114,6 @@ const SCHEMES = ['mdb']
 let noPath = () => null
 
 
-//chkFileName, 檢核opt.storage之最末段(檔名)不以半形空白結尾(R-STOREOPT): Windows開檔時去除之而與另一名稱為同一檔; 資料夾之名稱不去除, 故只檢最末段(同w-orm-reladb之同名函數)
-let chkFileName = (v) => (path.win32.resolve('c:/', v).endsWith(' ') ? 'must not end with a space' : null)
-
-
 /**
  * 操作Access mdb資料庫
  *
@@ -147,7 +144,7 @@ let chkFileName = (v) => (path.win32.resolve('c:/', v).endsWith(' ') ? 'must not
  * 註: 字串之預檢依model欄型(DATE/DATEONLY)判定，model須把Jet之DATETIME欄宣告為DATE或DATEONLY(宣告為TIME或STRING者字串不預檢)；
  * 資料列之Function或Error列、覆寫valueOf/constructor/Symbol.toStringTag之Date子類別不在保證範圍(已知限制LD5、LD6)
  * 註: DATE欄之日期條件以牆上時間(浮動時間)比較，與主機時區無關，負偏移時區主機含9999年末日哨兵列時亦正確(原已知限制LF8，第87項B4已解；見select之使用須知6.)
- * 註: 字串良構檢核(第66項，見CLAUDE_rulebook.md之R-WF)：本套件與Jet之間經UTF-8交換資料，孤立代理碼元(String.prototype.isWellFormed()為false)會被改寫為U+FFFD，
+ * 註: 字串良構檢核(第66項，見sgud/rule/rulebook_data.md之R-WF)：本套件與Jet之間經UTF-8交換資料，孤立代理碼元(String.prototype.isWellFormed()為false)會被改寫為U+FFFD，
  * 使不同主鍵寫成同一鍵、寫入值與讀回值不同，故一律拒收。(1)主鍵(字串)不得含NUL或孤立代理；(2)寫入資料(insert、insertBulk、save)之鍵名與字串值
  * (含巢狀物件、陣列元素、Map與Set等；model外之鍵亦檢)不得含孤立代理，值之NUL不拒；(3)opt.db、opt.cl、opt.url、opt.storage、opt.fdModels、opt.pk不得含孤立代理，建構時throw invalid opt.名稱: string contains lone surrogate。
  * 處置與無效主鍵同形：insert與insertBulk於寫入前整批reject(先發一次error事件，不發change，不寫任何一筆，以索引最小者為準)；
@@ -168,14 +165,14 @@ let chkFileName = (v) => (path.win32.resolve('c:/', v).endsWith(' ') ? 'must not
  * 非主鍵欄亦只取自有可列舉之屬性(見字串良構檢核之說明)；
  * selectByPk收純量，不適用(傳列物件回null)
  * 註: 讀取即拋錯之輸入(第557項，見sgud/rule/rulebook_readable.md之R-READABLE，w-orm系列規則二，wsemi之chkReadable)：呼叫端給的資料容器(data)、選項(建構opt與各方法之option)、selectByPk之pk，
- * 其判斷(iseobj、isearr、isestr、isbol、normPk)判為無效之分支內以chkReadable分辨「不可讀」(已撤銷之Proxy、Symbol.toStringTag拋錯者、ownKeys陷阱拋錯者、get陷阱拋錯者)與「可讀而型別不符」：
+ * 其判斷(hasRows、isestr、isbol、normPk)判為無效之分支內以chkReadable分辨「不可讀」(已撤銷之Proxy、Symbol.toStringTag拋錯者、ownKeys陷阱拋錯者、get陷阱拋錯者)與「可讀而型別不符」：
  * 不可讀者走原失敗通道並以固定詞彙invalid 名稱: must be a readable value拒絕(名稱為data、option、option.成員名、pk，建構為opt與opt.成員名；不含原例外文字與值)——
  * insert、insertBulk、save、del之data不可讀、各方法之option不可讀(不論有無數據)、selectByPk之pk不可讀者，發出一次error事件(data為null)後reject，不初始化、不讀寫資料庫；建構為同步throw；
  * 可讀而型別不符者照既有處理(data為5或null回n為0之空結果、建構之opt成員取預設值〔決定儲存位置之五鍵除外，見下〕、selectByPk(5以外之非字串)回null)；
  * 容器可讀而成員為存取器或陷阱拋錯者(option.instance、option.returnList、option.autoInsert，建構opt之成員；chkReadable不呼叫存取器)同樣轉固定詞彙invalid option.成員名: must be a readable value、invalid opt.成員名: must be a readable value，
  * 不轉出存取器拋出之文字(例外：opt.logDetail與opt.funLog由wsemi之getDiag處置，診斷出口永不失敗[dspec C15]，其存取器或get陷阱拋錯者視為未給[用預設]，建構成功，不throw；本套件於建構時讀取並複製全部選項[第66項]，此二鍵之讀取包try；值本身不可讀者原樣複製，亦由getDiag處置)；
- * 複製階段(cloneDeep與攤平)之不可讀值——不論頂層或巢狀(列之id與欄位值、陣列之元素、存取器拋錯)、不論原因(原型為null之Date、過深之巢狀等無法複製者亦同)——同樣發出一次error事件(data為null)後reject固定詞彙invalid data: must be a readable value，資料庫不變；
- * 複製成功而判斷函數(iseobj、isearr)判為無效者(如原型鏈為ownKeys或getPrototypeOf陷阱拋錯之Proxy的物件，cloneDeep不讀原型鏈而成功，iseobj之for...in才拋錯)，於該分支內以chkReadable分辨：不可讀者同上(固定詞彙invalid data、error事件恰一次且data為null)，可讀而型別不符者(5、null、空物件、空陣列等)照既有回空結果，有效輸入不多讀；
+ * 複製階段(copyRows與攤平)之不可讀值——不論頂層或巢狀(列之id與欄位值、陣列之元素、存取器拋錯)、不論原因(原型為null之Date、過深之巢狀、緩衝區已分離或已縮小至容不下所指範圍之位元組值等無法複製者亦同)——同樣發出一次error事件(data為null)後reject固定詞彙invalid data: must be a readable value，資料庫不變；
+ * 複製成功而判為沒有資料者(如型別標籤之讀取拋錯之函數)，於該分支內以chkReadable分辨：不可讀者同上(固定詞彙invalid data、error事件恰一次且data為null)，可讀而型別不符者(5、null、空物件、空陣列等)照既有回空結果，有效輸入不多讀；
  * find之不可讀由wsemi之cvOrmFind處置(invalid find)
  * 註: 決定儲存位置之設定(見sgud/rule/rulebook_io.md之R-STOREOPT，w-orm系列統一規格T14)：opt.url、opt.db、opt.cl、opt.storage、opt.fdModels給了而不是有內容之字串者(空字串、數值、物件、String包裝物件等)，
  * 建構時同步throw而不改用預設，否則資料寫進沒有人指定之位置而沒有任何提示；先於任何檔案、資料夾與執行檔之動作，訊息為固定詞彙且不回顯值；undefined與null為未給，用預設。只有空白之字串為有內容
@@ -203,10 +200,10 @@ let chkFileName = (v) => (path.win32.resolve('c:/', v).endsWith(' ') ? 'must not
  * 註: 每次啟動執行檔期間，中介檔(含連線設定，加密檔者含資料庫密碼)存在於作業系統之暫存資料夾，不論成敗與逾時皆於該次執行後刪除；行程被強制結束時可能留下，本套件不自動清除
  * 註: 呼叫當下取快照(見sgud/rule/rulebook_evt.md之R-CALLSNAP-01)：select與delAll之條件、selectByPk之主鍵、各函數之數據與option皆於呼叫當下讀取並複製，
  * 其後呼叫端改動原物件不影響該次操作，不論是否尚在佇列內等候；option只複製第一層，option.instance為原參考
- * 註: 檢核所見即寫入之值(見rulebook_evt.md之R-OWNDATA-01)：各列只看自有可列舉之欄位，繼承而來之存取器(含巢狀物件者)不被呼叫
- * 註: 列之形狀(見rulebook_evt.md之R-ROWSHAPE-01)：一列為一般物件、類別實例或無原型物件；是否為陣列只看Array.isArray。批次中有不是物件之元素(null、數值、字串、陣列、Date、Map等)者，
+ * 註: 檢核所見即寫入之值(見rulebook_evt.md之R-OWNDATA-01)：各列只看自有可列舉之欄位，繼承而來之存取器(含巢狀物件者)不被呼叫，自事件之數據讀取者為undefined
+ * 註: 列之形狀(見rulebook_evt.md之R-ROWSHAPE-01)：一列為一般物件、類別實例或無原型物件；內建型別之物件(Date、Map、Blob、File、URL等)與其子類別之實例不是一列，帶有自有欄位者亦同；是否為陣列只看Array.isArray。批次中有不是一列之元素(null、數值、字串、陣列、內建型別之物件等)者，
  * insert、insertBulk、save於初始化之前整批reject固定詞彙invalid data[索引]: must be an object(發出一次error事件，不發change事件，資料庫不變)，以索引最小者為準；del為該筆ok為0(invalid data[索引].主鍵欄)。
- * 沒有數據者([]、[null]、['']、[NaN]、[[]]、沒有欄位之單一物件與非物件)照回空結果；[{}]為一列未帶主鍵之資料
+ * 沒有數據者([]、[null]、['']、[NaN]、[[]]、沒有欄位之單一物件，與不在陣列內而不是一列之值)照回空結果；[{}]為一列未帶主鍵之資料
  * 註: 儲存格式無法表示之值：數值欄之NaN、Infinity、-Infinity存為空值(NULL)而不報錯，須分辨者於寫入前自行檢查；用於select與delAll之條件則拒絕
  * 註: CURRENCY與DECIMAL欄之值讀回為JavaScript數字，約15位有效數字，逾此者為近似值，不限主鍵欄；須精確者以文字欄存放
  * 註: change事件於操作整批成功後發出，含0筆異動者(實際筆數看其結果)；error事件於整批性錯誤或逐筆失敗時發出。各訂閱函數依註冊順序皆被呼叫，
@@ -762,7 +759,7 @@ function WOrmMdb(opt = {}) {
 
 
     /**
-     * 寫入或刪除前逐筆檢核主鍵與資料之良構(第66項, 見CLAUDE_rulebook.md之R-WF)
+     * 寫入或刪除前逐筆檢核主鍵與資料之良構(第66項, 見sgud/rule/rulebook_data.md之R-WF)
      *
      * 註: 主鍵字串含NUL或孤立代理、資料之鍵名與字串值(含巢狀與陣列元素)含孤立代理者不合格; 值之NUL不拒; 判定單一擁有者為wsemi之chkOrmStr與chkOrmData
      * 註: 同一筆主鍵先於資料, 逐筆結果各自保留: insert與insertBulk取索引最小者整批reject, save與del該筆ok為0且其餘筆照常
@@ -829,7 +826,7 @@ function WOrmMdb(opt = {}) {
 
 
     /**
-     * 把單筆數據之主鍵定為唯讀(第66項, 見CLAUDE_rulebook.md之R-WF-04)
+     * 把單筆數據之主鍵定為唯讀(第66項, 見sgud/rule/rulebook_data.md之R-WF-04)
      *
      * 註: 檢核與正規化後主鍵即為其後預讀、更新、刪除與撞鍵核對所用之值; 寫入語句產生過程會呼叫使用者程式碼(自訂toString等),
      * 其副作用若改動該列之主鍵(各列各自複製故不及於同批另一列, 見copyRows.mjs), 後續讀取會得到不同鍵而更新或刪除他列; 定為唯讀後此類賦值於嚴格模式下拋錯(整批性錯誤, 產生寫入語句之階段尚未寫入任何一筆)
@@ -986,7 +983,7 @@ function WOrmMdb(opt = {}) {
 
 
     /**
-     * 寫入前整批檢核各筆數據之日期值並正規化(見dateRange.mjs與CLAUDE_rulebook.md之R-DATE)
+     * 寫入前整批檢核各筆數據之日期值並正規化(見dateRange.mjs與sgud/rule/rulebook_data.md之R-DATE)
      *
      * 註: 須於procPk之後、任何寫入之前對全部筆數一次完成，令任一筆越界或無效時同批皆不寫入、資料庫不變(含save之autoInsert為false與不會寫入者)；
      * 訊息為invalid data: date is not a valid time in years 100-9999 at [data[索引].欄位名]，不回顯值，經既有catch發error事件後reject
@@ -1067,7 +1064,7 @@ function WOrmMdb(opt = {}) {
     /**
      * 寫入前檢核各筆之位元組值與Blob能否存入，並換算二進位欄之值(R-BYTES)
      *
-     * 註: 本套件不執行model之setter與hook，所給之值即存入之值，故以所給之值判定
+     * 註: 本套件不執行model之setter與hook，亦不採用預設值，所給之值即存入之值，故以所給之值判定
      * 註: 須先於chkDates，令save於日期欄收到位元組值時為該筆失敗而非整批reject
      * 註: 有宣告為二進位之欄且給了值時多啟動一次執行檔，以得知該欄於Jet是否為二進位；宣告為二進位而實為文字欄等者依一般欄位處置
      * 註: 不改寫data，令事件所帶之數據仍為呼叫端所給之值；寫入須用toRows所回傳之列，且於chkDates之後才取，令其含正規化後之日期
@@ -1153,7 +1150,7 @@ function WOrmMdb(opt = {}) {
     /**
      * 查詢條件之入口檢核, select與delAll共用
      *
-     * 註: 依系列條件白名單(wsemi之cvOrmFind, 見CLAUDE_rulebook.md之R-WL)檢核, 回傳全新之null原型深複本, 其後castPkFind與cvFind一律只讀複本(檢查之值即使用之值);
+     * 註: 依系列條件白名單(wsemi之cvOrmFind, 見sgud/rule/rulebook_find.md之R-WL)檢核, 回傳全新之null原型深複本, 其後castPkFind與cvFind一律只讀複本(檢查之值即使用之值);
      * 未給、undefined與{}回傳無自有鍵之物件(代表全部), 其餘非條件物件、白名單外之運算子與值、異常結構一律拋錯invalid find: 原因 at [路徑], 不視為{}
      * 註: maxIn為2000, 因主鍵$in之每個元素需由Jet逐筆以=判定(約1.6ms/元素, 2000筆約3.6秒); maxList為999, 因SQLite運算式樹深度上限為1000;
      * w-orm-reladb之cvFind內建之檢核不提供maxIn注入, 故2000之上限須由本呼叫強制
@@ -1259,7 +1256,7 @@ function WOrmMdb(opt = {}) {
      * 註: Access之SQL方言不支援$in、$nin等條件，故不將條件送Jet而由記憶體過濾
      * 註: 主鍵之等值類條件由castPkFind改寫為命中列之序號(以resolvePkIdx由Jet判定)，故命中判定與selectByPk、insert、save、del一致；
      * 主鍵之範圍運算子仍於記憶體sqlite比對(近似)
-     * 註: 其餘條件原樣交w-orm-reladb之cvFind轉譯(於queryMemory內)，不支援之運算子與無法轉譯之值reject(見CLAUDE_rulebook.md之R-FIND)
+     * 註: 其餘條件原樣交w-orm-reladb之cvFind轉譯(於queryMemory內)，不支援之運算子與無法轉譯之值reject(見sgud/rule/rulebook_find.md之R-FIND)
      * 註: find須為normFind回傳之複本(已依系列白名單檢核, 呼叫端不得傳入未經檢核之find)
      *
      * @ignore
@@ -1336,7 +1333,7 @@ function WOrmMdb(opt = {}) {
      *    null僅可用於欄位等值、$eq、$ne。白名單外之運算子($not $nor $regex $options $exists $where $expr $like $ilike等)、
      *    欄位層$and/$or、子查詢、函數值、Symbol鍵、undefined值、空的$nin/$and/$or、白名單外之欄名(須為model之屬性且符合^[\p{L}_][\p{L}\p{M}\p{N}_]*$)等
      *    一律整批reject，訊息為invalid find: 原因 at [路徑]。
-     * 4. 值依欄位型別檢核，DATE欄之日期條件為浮動時間(牆上時間，見6.)；主鍵等值類條件由Jet判定命中，與selectByPk、del一致(見CLAUDE_rulebook.md之R-WL、R-FIND、R-PK)；
+     * 4. 值依欄位型別檢核，DATE欄之日期條件為浮動時間(牆上時間，見6.)；主鍵等值類條件由Jet判定命中，與selectByPk、del一致(見sgud/rule/rulebook_find.md之R-WL、R-FIND, sgud/rule/rulebook_pk.md之R-PK)；
      *    整個find內相異主鍵值總數亦至多2000(跨陣列合計)；主鍵之$ne:null與其他欄位相同，意為[非NULL](主鍵不會是NULL，故命中全部列)，可攜寫法亦可用於主鍵欄；
      *    主鍵之範圍運算子($gt $gte $lt $lte)與其他欄位相同依欄位型別比較: 界限為整數主鍵之2.5、或超過255字元之字串亦正確比較，與欄位型別不符者(如整數主鍵給'abc'、布林)reject。
      * 5. 語意差異(SQL式): $ne/$nin不命中NULL(三值邏輯)；字串比對不分大小寫(Jet)。需明確表達時可用可攜寫法:
@@ -3127,23 +3124,24 @@ function WOrmMdb(opt = {}) {
      * 註: 只取呼叫端自有可列舉之屬性(同w-orm-reladb)：繼承而來者(原型鏈上之值、類別之getter)與自有不可列舉者不取、不寫入、不讀取，物件自帶之toJSON不被呼叫；
      * insert、insertBulk、save皆經同一份攤平後之複本，故同一輸入於各函數所存之內容相同
      * 註: 輸入為copyRows之複本：自有之存取器已讀取一次而成為資料屬性、位元組值已複製、繼承之存取器已遮蔽，故攤平後不再有存取器或原型鏈上之讀取
-     * 註: 原型為Object.prototype或null者已是純資料，不另建物件
+     * 註: 原型為Object.prototype或null者已是純資料，不另建物件；另建者之原型為Object.prototype，copyRows於複本上對該原型所作之遮蔽由hides重建(R-OWNDATA-01)
      * 註: 攤平後無自有可列舉之主鍵欄者，一律定義自有可列舉而值為undefined之主鍵欄，其後之判定、補值與刪除皆視為未帶(第569項)：不論此刻經原型鏈讀不讀得到值皆遮蔽，
      * 令排隊與初始化期間共用原型(如Object.prototype)之改動不影響本次操作；以defineProperty定義而非賦值，因原型上之同名屬性為唯讀時賦值會拋錯
      * 註: 以defineProperty定義, 避免名稱為__proto__時改動原型
      *
      * @ignore
      * @param {Object} v 輸入一列數據(copyRows之複本)
+     * @param {Object} hides 輸入Object.prototype上須遮蔽之存取器之屬性描述子
      * @returns {Object} 回傳攤平後之列
      */
-    function flatRow(v) {
+    function flatRow(v, hides) {
         let def = (o, k, value) => {
             Object.defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true })
         }
         let o = v
         let proto = Object.getPrototypeOf(v)
         if (proto !== Object.prototype && proto !== null) {
-            o = {}
+            o = Object.create(Object.prototype, hides)
             for (let k of Object.keys(v)) {
                 def(o, k, v[k])
             }
@@ -3178,7 +3176,7 @@ function WOrmMdb(opt = {}) {
     //無資料之判定(空陣列、唯一元素為無效值〔null、undefined、空字串、NaN、空陣列〕之陣列、非物件、沒有任何自有可列舉字串鍵之單一物件)見hasRows.mjs, 先於攤平;
     //陣列只有一個物件而該物件沒有自有欄位者仍為一列, 依未帶主鍵處置(R-ROWFORM-01), 與同批多列時一致
     //複製拋錯者(第557項, R-READABLE; A3), 不論頂層(已撤銷之Proxy、陷阱或Symbol.toStringTag拋錯者)或巢狀(列之id與欄位值、陣列之元素、u8a等欄為已撤銷之Proxy或拋錯之存取器)、
-    //不論原因(原型為null之Date、過深之巢狀、緩衝區已分離等無法複製者亦同), 一律不轉出拋出者之原訊息, 由snap轉為固定詞彙invalid data: must be a readable value(error事件恰一次且data為null), 資料庫不變
+    //不論原因(原型為null之Date、過深之巢狀、緩衝區已分離或已縮小至容不下所指範圍等無法複製者亦同), 一律不轉出拋出者之原訊息, 由snap轉為固定詞彙invalid data: must be a readable value(error事件恰一次且data為null), 資料庫不變
     //判為無資料者(P4): 於該分支內以isDataReadable分辨「不可讀」與「可讀而型別不符」(5、null、空物件、空陣列等, 照既有: 回n為0之空結果); 探針只在判無效之分支內, 有效輸入不多讀
     let snapData = (data) => {
         let rows = copyRows(data, opt.pk)
@@ -3188,7 +3186,8 @@ function WOrmMdb(opt = {}) {
             }
             return []
         }
-        return map(Array.isArray(rows) ? rows : [rows], (v) => (isRow(v) ? flatRow(v) : v))
+        let hides = Object.getOwnPropertyDescriptors(copyRows({}, opt.pk)) //空列之複本只有遮蔽用之屬性, 通常一個也沒有
+        return map(Array.isArray(rows) ? rows : [rows], (v) => (isRow(v) ? flatRow(v, hides) : v))
     }
 
     //snapPk, selectByPk之主鍵於呼叫當下之快照: 有效者為原始值而不會被改動, 其餘只須於呼叫當下判定可讀與否

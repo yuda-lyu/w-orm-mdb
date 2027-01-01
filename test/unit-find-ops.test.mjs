@@ -2,7 +2,7 @@ import { isWindows, cleanStorage } from './unit-setup.mjs'
 import { ALL_TC as ALL, but as butAll, setupFind, runCase } from './unit-find-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md 之 R-WL(系列條件白名單, 第 33 項批 2)與 R-FIND(非主鍵條件依 w-orm-reladb 1.1.10 帳本, 主鍵條件依本套件 R-PK-03/05)
+//spec: sgud/rule/rulebook_find.md 之 R-WL(系列條件白名單, 第 33 項批 2)與 R-FIND(非主鍵條件依 w-orm-reladb 1.1.10 帳本, 主鍵條件依本套件 R-PK-03/05)
 //本檔: R 組($regex/$options, 白名單外)、N 組($not, 白名單外與可攜寫法)、L 組(邏輯)、X 組(其他 MongoDB 運算子與未知運算子)
 //exp: 命中之主鍵(排序後逗號串接), '' 為無命中, 'REJECT' 為應拒收(rej 為訊息須符合之原因); 每列之斷言見 unit-find-setup.mjs 之 runCase
 //註: 註解中「1.0.36」為第 33 項批 2 之前版本之行為, 供破壞性變更對照

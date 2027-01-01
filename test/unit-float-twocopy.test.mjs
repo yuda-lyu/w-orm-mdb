@@ -6,7 +6,7 @@ import { createRequire } from 'module'
 import { isWindows } from './unit-setup.mjs'
 
 
-//spec: CLAUDE_rulebook.md之R-FLOAT-00(DATE欄之判定兩側同用reladb之getColKind, 以type.key補判, 不倚賴instanceof)、R-FIND LF1(兩份sequelize並存)
+//spec: sgud/rule/rulebook_float.md之R-FLOAT-00(DATE欄之判定兩側同用reladb之getColKind, 以type.key補判, 不倚賴instanceof)、sgud/rule/rulebook_find.md之R-FIND LF1(兩份sequelize並存)
 //本檔: 重複安裝佈局——reladb帶自己的巢狀sequelize副本(模組身分不同於本套件解析到的那份, 如npm link、pnpm、各repo並排),
 //  於該佈局下DATE欄仍須被辨識為date, 兩側換算一致(負偏移時區哨兵不誤命中, 多DATE欄、Date/epoch條件皆正確)
 //  修前(dateNoTz:'local')不受此軸影響; 修後若有人把分類改為instanceof則單一佈局全綠而此佈局紅(變異R5)

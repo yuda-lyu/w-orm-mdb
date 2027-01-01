@@ -32,3 +32,8 @@
 | 2026-12-29 | 自有套件 | 本套件之 `connMDB.exe` | #25 路徑含系統字碼頁以外之字元者,建檔失敗或檔案建於以近似字代替之名稱(字碼頁 950 之系統上 `é` 成為 `e`),呼叫端無從得知。下次改版執行檔時,建議先核對實際開啟之路徑;或於建構時拒絕此類路徑。已裁定(2026-12-29):現階段以規則與 README 載明,於建構時或於執行檔內拒絕另立項 | `sgud/rule/rulebook_io.md` R-STOREOPT-01 之 12、14 |
 | 2026-12-29 | 自有套件 | wsemi `cloneData` | #26 已處理(承接 #19):列資料之複製改用該函數,自備之 `copyBytes` 已刪除 | `src/copyRows.mjs`;`sgud/rule/rulebook_bytes.md` R-BYTES-05 |
 | 2026-12-29 | 自有套件 | 本套件之 `toolg/gDistRollup.mjs` | #27 `util` 已列入 `external`、`globals`;`os`、`url`、`child_process`、`crypto`、`stream`、`stream/promises` 仍未列(前二者由 `src` 匯入,其餘由 wsemi 帶入),rollup 印警告而當成外部模組,產物正確。建議一併列入,令建置輸出只剩須處理之警告 | 重建之輸出(2026-12-29) |
+| 2027-01-01 | 自有套件 | w-orm-reladb `src/chkFileName.mjs` | #28 已處理(承接 #21;1.1.110):檔名以空白結尾之檢核改自該檔匯入,本套件自備者已刪除 | `src/WOrmMdb.mjs` 之匯入;`sgud/rule/rulebook_io.md` R-STOREOPT-01 |
+| 2027-01-01 | 自有套件 | w-orm 系列各套件之 `src/copyRows.mjs`(由 lodash `cloneDeepWith` 帶入) | #29 欄位值為標籤偽成 `Array` 而沒有 `length` 之物件者,複製後成為 `undefined`,該欄視為未給而不寫入,沒有任何訊息;一般之無效值則會拒絕。改前改後相同。只有自訂 `Symbol.toStringTag` 為 `Array` 之物件才會發生,影響小;要處理須於系列各套件一併改 | `insert([{ id, b: <標籤為 Array 之空物件> }])` 實跑:回傳成功,送出之 `INSERT` 沒有該欄 |
+| 2027-01-01 | 處置 | 承接 #29 | 採納,低:須於系列各套件之共用複製檔一併改,排入系列之下一輪;本套件不單獨處理 | 統一規格 T15 |
+| 2027-01-01 | 本套件 | 欄位值為物件或陣列 | #30 欄位不是二進位欄而值為一般物件者,不報錯而存入文字 `[object Object]`(陣列為以逗號相連之文字),內容遺失而回傳成功;宣告為 `JSON` 者亦同.改前改後相同.建議沒有可寫入形式之值一律拒絕,訊息含欄位位置 | `insert({ id, jsn: { a: 1 } })` 真 Jet 實跑 |
+| 2027-01-01 | 處置 | 承接 #30 | 採納,排入本套件之下一輪 | — |
