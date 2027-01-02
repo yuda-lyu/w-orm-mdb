@@ -153,7 +153,7 @@ function normDates(data, cols, dateCols) {
                 v[col] = new Date(getTime.call(x))
             }
             else if (dateCols.has(col) && (typeof x === 'string' || typeof x === 'object')) {
-                //字串包裝物件、陣列、自訂toString之物件: escVal以String(v)當字串寫出, 故此處取同一字串判定並以原始字串取代, 令檢查之值即使用之值
+                //字串包裝物件、自訂toString之物件(陣列等沒有可寫入之形式者已先被拒絕, R-VALFORM): escVal以String(v)當字串寫出, 故此處取同一字串判定並以原始字串取代, 令檢查之值即使用之值
                 let s = x
                 if (typeof x === 'object') {
                     try {

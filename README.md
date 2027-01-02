@@ -174,7 +174,7 @@ The "before" column is what the previous release (1.0.39) did, measured with the
 
 | Case | before (1.0.39) | now |
 |---|---|---|
-| a lone surrogate in a value (any column, also nested in an array that Jet turns into text) written by `insert`, `insertBulk`, `save` | stored as U+FFFD (`'a\uD800'` read back as `'a�'`) | `insert` / `insertBulk` reject as a whole, nothing written; `save`: that item `ok: 0` |
+| a lone surrogate in a value (any column, also nested in an array) written by `insert`, `insertBulk`, `save` | stored as U+FFFD (`'a\uD800'` read back as `'a�'`) | `insert` / `insertBulk` reject as a whole, nothing written; `save`: that item `ok: 0` |
 | a lone surrogate in a key name of the written object (even a key that is not a column) | ignored | rejects the same way |
 | `del` with a primary key containing NUL or a lone surrogate | `{ n: 0, nDeleted: 0, ok: 1 }` | `{ n: 0, nDeleted: 0, ok: 0, err: 'invalid id: … at [data[0].id]' }` |
 | `save` with such a primary key and `autoInsert: false` | `{ n: 0, …, ok: 1 }` | `ok: 0` with `err` |
@@ -317,6 +317,10 @@ While one operation waits, the other operations of the same process wait behind 
 - **A row is an object**: a plain object, a class instance or an object without a prototype. Only its own, enumerable fields are checked and written. Accessors that it, or an object inside it, inherits from a prototype are not called (`constructor` and `Symbol.toStringTag` of an object inside a row are the exception: they are read while it is copied). The rows that a listener of `change` or `error` receives have no prototype of yours: such an accessor reads as `undefined`. Whether a value is an array is decided by `Array.isArray` alone, so an object with a `Symbol.toStringTag` of its own is one row.
 - **Built-in objects are not rows**, also when you have put fields of your own on them: `Date`, `Map`, `Error`, `Blob`, `File`, `URL`, `DOMException` and so on, and instances of classes that extend them. Give the fields as a plain object: `insert({ ...v })`. Given on its own and not in an array, such an object is "no data": nothing is written and there is no error.
 - **`insert`, `insertBulk` and `save` refuse a batch with an item that is not a row** (`null`, a number, a string, an array, a `Date`, a `Map`, a `Blob`, a function): the call rejects with `invalid data[<index>]: must be an object` (the lowest index), emits one `error` event and writes nothing, whatever `opt.autoGenPk` is. `del` answers `ok: 0` for such an item. `[]`, `[null]`, `['']`, `[NaN]` and `[[]]` are "no data", as is a value that is not an array and not a row.
+- **Objects, arrays, functions and symbols are not stored**, in any column but a binary one: there is no form in which Jet could give them back. This holds for columns declared as `JSON`, too: Jet has no such type, the column holds text. Write `JSON.stringify(value)`, and read it back with `JSON.parse`. `insert` and `insertBulk` reject and write nothing; `save` gives `ok: 0` with the message as `err` for that row and goes on with the others. The message is `invalid data: an object can not be stored at [data[<k>].<column>]`, or `an array`, `a function`, `a symbol` in place of `an object`. It is decided before the executable is started; only for a column declared as binary that holds text in Jet, the type of the column is looked up first.
+  - Dates, and the wrappers `new String(…)`, `new Number(…)`, `new Boolean(…)` are not affected.
+  - An object that has a text of its own (a `toString` other than the one of `Object.prototype`, or a `Symbol.toPrimitive`: `URL`, `RegExp`, `Error`, a decimal number of a library) is refused in a text column as well; give the text yourself (`url.href`, `String(value)`). In a number, date or yes/no column Jet converts the text to the type of the column, or refuses it: a decimal number `1.25` is stored as `1.25` in a `DOUBLE` column.
+  - A key that is not a column of the table is not written, and its value is not checked.
 - **Numbers that Jet cannot store**: `NaN`, `Infinity` and `-Infinity` in a number column are stored as `NULL`, without an error. Check for them before you write when the difference matters. In a `find` they are refused.
 - **`opt.storage` must not contain a semicolon**, neither in the path you give nor in the working directory that a relative path starts from: the constructor throws `invalid opt.storage: must not contain a semicolon`.
 - **`opt.storage` must consist of characters that the system code page of the computer can represent** (the "language for non-Unicode programs" of Windows), in the path you give and in the working directory that a relative path starts from. For example, `é` is not in code page 950. The constructor does not check this: with any other character the file cannot be created, or it is created under a name in which a similar character takes its place.
@@ -478,10 +482,10 @@ let row = await wo.selectByPk('a')
 |---|---|---|
 | `Buffer`, a typed array, `DataView`, `ArrayBuffer`, `SharedArrayBuffer` | exactly the bytes it covers are stored | fails: `invalid data: bytes can not be stored at [data[<k>].<column>]` |
 | a string | its UTF-8 bytes | as before |
-| an array of finite numbers | the lowest 8 bits of each element | as before |
+| an array of finite numbers | the lowest 8 bits of each element | fails: `invalid data: an array can not be stored at [data[<k>].<column>]` |
 | `null` | `NULL` | as before |
 | `Blob`, `File` | fails: `invalid data: a Blob can not be stored at [data[<k>].<column>]`; read it first: `Buffer.from(await blob.arrayBuffer())` | the same |
-| anything else (an object, a number, a boolean, a `Date`, an array with other elements) | fails: `invalid data: only bytes, a string or an array of numbers can be stored at [data[<k>].<column>]` | as before |
+| anything else (an object, a number, a boolean, a `Date`, an array with other elements) | fails: `invalid data: only bytes, a string or an array of numbers can be stored at [data[<k>].<column>]` | an object or an array fails (see [What you give is copied, and what counts as a row](#what-you-give-is-copied-and-what-counts-as-a-row)), the others as before |
 
 "Fails" means: `insert` and `insertBulk` reject and write nothing; `save` gives `ok: 0` with the message as `err` for that row and goes on with the others. `select` and `selectByPk` return a `Buffer`. `save` compares the bytes, so saving the same bytes again gives `nModified: 0`. Setters, hooks and default values of the model are not used by this package: the value you pass is the value that is checked and stored, and a column you leave out is empty.
 
@@ -595,6 +599,47 @@ Plain objects, instances of your own classes, dates and bytes give the same resu
 | an `opt` that is a `Blob`, `File`, `DOMException` or another built-in object, or an array, `Map` or `Date` that calls itself something else with `Symbol.toStringTag` | it could be accepted, and the defaults were used for the options it does not have | the constructor throws `invalid opt: must be an object` | pass a plain object |
 
 What did **not** change: the names, the arguments and the results of the functions, the events, what is stored for every other value, and everything about `opt.storage` and `opt.fdModels`.
+
+### Breaking changes: objects and arrays as column values (versions after 1.0.131)
+
+There is no transition period and no option for the old behavior. "Fails" means: `insert` and `insertBulk` reject before anything is written, and `save` gives `ok: 0` with the message as `err` for that row and goes on with the others. The message is `invalid data: <what> can not be stored at [data[<k>].<column>]`, where `<what>` is `an object`, `an array`, `a function` or `a symbol`; it never contains the value.
+
+| What | Before | Now | What to do |
+|---|---|---|---|
+| a plain object, an object without a prototype, a `Map`, a `Set`, a `Promise` or an instance of a class without a `toString` of its own, in a text column or a column declared as `JSON` | the call succeeded, and the text `[object Object]`, `[object Map]` and so on was stored: the content was lost | fails | write `JSON.stringify(value)`; it is read back as text, use `JSON.parse` |
+| the same in a number, date or yes/no column | Jet refused it: `Data type mismatch in criteria expression.` (`insert` and `insertBulk` rejected, `save` gave `ok: 0`) | fails with the message above | none |
+| an array in a text column or a column declared as `JSON` | the call succeeded, and the elements were stored with commas between them: `[1, 2]` as `1,2`, `[]` as an empty text | fails | the same as for an object |
+| an array in a number, date or yes/no column | Jet converted that text when it could: `[1, 2]` became the number `12`, `true`, or the 2nd of January of the current year | fails | give a single value |
+| a function or a symbol | its text was stored (`() => 5`, `Symbol(s)`), or Jet refused it | fails | give a value |
+| an object with a text of its own (`URL`, `RegExp`, `Error`, a date of moment or dayjs, a decimal number of a library) in a text column or a column declared as `JSON` | the text was stored | fails | convert it yourself: `url.href`, `String(value)`. In a number, date or yes/no column nothing changes |
+| `close()` of the object that `init()` gives you, called again while the first call is running or after it failed | resolved at once, as if everything was closed | every call returns the promise of the first call: it settles when closing has finished, and rejects when closing failed | none, or handle the rejection of each call |
+
+**Old rows are not converted.** To find the rows that lost their content:
+
+```js
+let rows = await wo.select()
+
+//objects: a text with [object Object], [object Map] and so on
+let suspects = rows.filter((r) => Object.values(r).some((v) => typeof v === 'string' && v.includes('[object ')))
+
+//a column that should hold JSON (here: content): every text that JSON.parse refuses, which also finds most of the arrays
+let bads = rows.filter((r) => {
+    if (r.content === null) {
+        return false
+    }
+    try {
+        JSON.parse(r.content)
+        return false
+    }
+    catch (err) {
+        return true
+    }
+})
+```
+
+The content of an object cannot be restored from the file: write these rows again from the source. An array of numbers or of texts without commas can be split again (`'1,2'.split(',')`), but nothing in the file tells it apart from a text with commas, and an array with one element (`[12]`, stored as `12`) looks like the element itself.
+
+What did **not** change: what is stored for strings, numbers, booleans, dates, `null`, the wrappers of these, and bytes; and the conditions of `select` and `delAll`, which refuse an object or an array as a value, as before.
 
 ## 用法
 

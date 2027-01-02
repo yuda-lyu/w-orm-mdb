@@ -38,14 +38,14 @@
 |---|---|---|
 | `Buffer`、型別陣列、`DataView`、`ArrayBuffer`、`SharedArrayBuffer` | 所指範圍之位元組(含 `byteOffset` 不為 0、長度 0) | `bytes can not be stored` |
 | 字串(含 `String` 包裝物件) | UTF-8 | 不變 |
-| 有限數字之陣列 | 各元素之低 8 位元 | 不變 |
+| 有限數字之陣列 | 各元素之低 8 位元 | `an array can not be stored`(R-VALFORM-01) |
 | `null`、`undefined` | `NULL`、視為未給 | 不變 |
 | `Blob`、`File` | `a Blob can not be stored` | 同左 |
-| 其他(物件、數值、布林、`Date`、`BigInt`、含他種元素或洞之陣列) | `only bytes, a string or an array of numbers can be stored` | 不變 |
+| 其他(物件、數值、布林、`Date`、`BigInt`、含他種元素或洞之陣列) | `only bytes, a string or an array of numbers can be stored` | 物件與陣列依 R-VALFORM-01,其餘不變 |
 
 - 訊息:`invalid data: <上表之句> at [data[<k>].<欄>]`,固定詞彙,不回顯值。同批多筆不合者取索引最小者,一列內依 model 宣告之欄位順序(同 R-DATE-03)。
 - `insert`、`insertBulk`:整批 reject,不寫入任何一筆,`error` 事件一次。`save`:該筆 `{ n: 1, nInserted: 0, nModified: 0, ok: 0, err }`,同批其餘筆照常;`autoInsert: false` 且不存在者亦同。
-- 次序:`chkWf` → `procPk` → `chkBytes` → `chkDates` → 寫入。先於 `chkDates`,令日期欄之位元組值於 `save` 為該筆失敗而非整批 reject;已定為 `ok: 0` 之列不再檢查日期(R-DATE-02)。
+- 次序:`chkWf` → `procPk` → `chkBytes`(含 R-VALFORM)→ `chkDates` → 寫入。宣告不為二進位之各欄先檢核,其後才查宣告為二進位之欄之欄型(R-VALFORM-02)。先於 `chkDates`,令日期欄之位元組值於 `save` 為該筆失敗而非整批 reject;已定為 `ok: 0` 之列不再檢查日期(R-DATE-02)。
 - **本套件不執行 model 之 setter 與 hook,亦不採用其預設值**:所給之值即存入之值,故以所給之值判定;未給之欄不寫入,於資料庫為空值。依據:model 只供取欄位定義(`rawAttributes` 之 `type`、`primaryKey`、`field`),寫入語句由 `src/getCmd.mjs` 依所給之列產生,不建立 sequelize 之資料實例。因此 w-orm-reladb 對三者所設之 `Blob` 與位元組值之處置(其 R39)於本套件無對應之路徑。以真 Jet 驗(2027-01-01):來源〔所給、setter、hook、預設值〕× 值〔`Blob`、`Uint8Array`、`ArrayBuffer`、`Buffer`〕× 欄型〔二進位、文字、數值〕× 四條寫入路徑,192 格。
 - 非資料表欄位之鍵不寫入,其值不檢核。
 - 事件所帶之 `data` 為呼叫端所給之值,不是換算後之 `Buffer`。

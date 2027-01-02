@@ -246,7 +246,7 @@ describe('unit-callsnap', function() {
                     },
                 }), { v: 'ok' })
                 let { w, o, writes } = mk()
-                assert.equal((await settle(w[fn]([{ id: 'n1', name: nested }], o))).err, undefined)
+                assert.equal((await settle(w[fn]([{ id: 'n1', n: nested }], o))).err, undefined) //數值欄, 文字欄者拒絕(R-VALFORM-01)
                 assert.equal(hit, 0)
                 assert.match(writes()[0], /'s:ok'/)
             })
@@ -267,7 +267,7 @@ describe('unit-callsnap', function() {
                 })
                 let nested = Object.assign(Object.create(proto), { v: 'ok' })
                 let { w, o, writes } = mk()
-                assert.equal((await settle(w[fn]([{ id: 'n1', name: nested }], o))).err, undefined)
+                assert.equal((await settle(w[fn]([{ id: 'n1', n: nested }], o))).err, undefined) //數值欄, 文字欄者拒絕(R-VALFORM-01)
                 assert.equal(hit, 0)
                 assert.match(writes()[0], /'s:ok:undefined'/)
             })
@@ -313,7 +313,7 @@ describe('unit-callsnap', function() {
                 })
             }
 
-            it(`${fn}, 巢狀之Map、Set與陣列之子類別, 其原型鏈有會拋錯之Proxy: 陷阱執行0次, 送出之語句同一般之值`, async function() {
+            it(`${fn}, 巢狀之Map、Set與陣列之子類別, 其原型鏈有會拋錯之Proxy: 陷阱執行0次, 結果同一般之值(沒有可寫入之形式而拒絕, R-VALFORM-01)`, async function() {
                 let hit = 0
                 let trap = () => {
                     hit++
@@ -325,15 +325,14 @@ describe('unit-callsnap', function() {
                     return X.prototype
                 }
                 for (let [C, mkV] of [[Map, () => new Map([['k', 1]])], [Set, () => new Set([1])], [Array, () => [1, 2]]]) {
-                    let sqls = []
+                    let msg = `invalid data: ${C === Array ? 'an array' : 'an object'} can not be stored at [data[0].name]`
                     for (let v of [mkV(), Object.setPrototypeOf(mkV(), evil(C))]) {
                         let { w, o, writes, evs } = mk()
-                        assert.equal((await settle(w[fn]([{ id: 'n1', name: v }], o))).err, undefined, C.name)
-                        assert.deepEqual(evs, [])
-                        sqls.push(writes())
+                        let r = await settle(w[fn]([{ id: 'n1', name: v }], o))
+                        assert.equal(fn === 'save' ? r.v[0].err : r.err, msg, C.name)
+                        assert.deepEqual(evs, [['error', fn, msg]], C.name)
+                        assert.deepEqual(writes(), [], C.name)
                     }
-                    assert.equal(sqls[0].length, 1)
-                    assert.deepEqual(sqls[1], sqls[0], C.name)
                 }
                 assert.equal(hit, 0)
             })

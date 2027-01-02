@@ -54,6 +54,7 @@ import {
 import { initSequelize, queryMemory, chkFindColKind, ERR_NOT_ARR } from './queryMemory.mjs'
 import { YEAR_MIN, YEAR_MAX, normDates } from './dateRange.mjs'
 import { getDeclBins, cvRowBytes, cvReadBins } from './bytes.mjs'
+import { isTextCol } from './valForm.mjs'
 import hasRows, { isRow } from './hasRows.mjs'
 import copyRows, { chkRows } from './copyRows.mjs'
 import getSqlStmt from './getSqlStmt.mjs'
@@ -189,6 +190,9 @@ let noPath = () => null
  * 不可存入者insert與insertBulk整批reject且不寫入，save該筆ok為0並附err，訊息為固定詞彙且不回顯值：
  * invalid data: bytes can not be stored at [data[索引].欄位名]、invalid data: a Blob can not be stored at […]、
  * invalid data: only bytes, a string or an array of numbers can be stored at […]、invalid data: bytes are too long at […], at most 1500000 bytes in one row。
+ * 註: 沒有可寫入形式之值(見sgud/rule/rulebook_valform.md之R-VALFORM)：函數、Symbol、陣列，與沒有自己之文字寫法之物件(一般物件、Map、Set、Promise等)，於二進位欄以外之任何欄皆不可存入；
+ * 有自己之文字寫法之物件(URL、RegExp、Error、自訂toString者)不可存入文字欄(含宣告為JSON者)，於數值、日期、布林欄由Jet換算其文字。宣告為JSON之欄於Jet為文字欄，物件須由呼叫端自行JSON.stringify，讀回為文字。
+ * 處置與上列相同，訊息為invalid data: an object can not be stored at [data[索引].欄位名]，an object亦可為an array、a function、a symbol。
  * 逾欄寬者由Jet拒絕，不截斷。二進位欄不可作為select與delAll之條件。宣告為二進位之欄有給值時，寫入類函數多啟動一次執行檔以查詢其於Jet之欄型
  * 註: 每次啟動執行檔之時限為opt.queryTimeoutMs，逾時者結束執行檔及其子行程，該次操作reject訊息query timeout之Error(code為TIMEOUT)；
  * 寫入類操作逾時、或執行檔之結果檔讀不到(can not read result file of connMDB.exe)時，資料庫可能已改變而結果不明，不自動重試，須先查詢再決定是否重做；逾時後同一實例仍可繼續使用；
@@ -434,10 +438,10 @@ function WOrmMdb(opt = {}) {
 
     //diag, 診斷輸出之單一出口(R-DIAG): wsemi之getDiag實例, src內所有console輸出與傳給sequelize、w-orm-reladb之diag皆經此, src不得直接呼叫console;
     //預設只輸出固定標籤與safe摘要, opt.logDetail改為細節, opt.funLog取代console(getDiag於此讀一次opt.logDetail、opt.funLog, 其後不再讀);
-    //秘密來源: opt.url、帳號與密碼(網址內所寫者與百分比解碼後者兩種形式; 含帳號:密碼, 即Jet加密檔之資料庫密碼)、資料庫檔案路徑(原形式、正規化與絕對路徑; 只用於診斷細節, 對外錯誤值不遮路徑, dspec Q3);
+    //秘密來源: opt.url、帳號與密碼(網址內所寫者與百分比解碼後者兩種形式; 含帳號:密碼, 即Jet加密檔之資料庫密碼)、資料庫檔案路徑(所給者與建構時之絕對路徑, 其正規化、file:網址等寫法由opt.expandPaths推導; 只用於診斷細節, 對外錯誤值不遮路徑, dspec Q3);
     //樣式mdbUrl: 文字內之mdb://之後整段不回顯(不依賴已知秘密; 帳密可含@與:)
     let diag = getDiag(opt, {
-        secrets: getDiagSecrets({ urls: [opt.url], username: [credRaw.username, username], password: [credRaw.password, password], paths: [storageRaw, path.normalize(storageRaw), opt.storage] }),
+        secrets: getDiagSecrets({ urls: [opt.url], username: [credRaw.username, username], password: [credRaw.password, password], paths: [storageRaw, opt.storage] }, { expandPaths: true }),
         patterns: ['mdbUrl'],
         safeKeys: SAFE_KEYS,
     })
@@ -921,7 +925,7 @@ function WOrmMdb(opt = {}) {
      *
      * 註: connMDB.exe為one-shot程序，每次呼叫各自開啟與關閉連線，故實例本身不持有資料庫連線；
      * sequelize僅用於匯入models以取得欄位定義，不承載任何數據
-     * 註: 每個實例自帶其sequelize(區域變數)，close只關閉自己的且可重複呼叫(第二次起為空操作)，
+     * 註: 每個實例自帶其sequelize(區域變數)，close只關閉自己的且可重複呼叫(只關閉一次，每次皆回傳同一個Promise)，
      * 故useStable為false之並行呼叫、重複init皆各自釋放，不會被後建者覆寫而漏關或被誤關；close之後不再使用該實例
      *
      * 註: err為匯入model失敗之訊息字串(無失敗為null): model檔不存在者為本套件之固定詞彙, 存在而載入失敗者另附原因(只遮憑證), 其他外來之失敗(sequelize之建立)亦只遮憑證(R-DIAG);
@@ -956,27 +960,30 @@ function WOrmMdb(opt = {}) {
                 err = isstr(e) ? e : getErrMsg(e)
             })
 
-        //closed, 本實例是否已關閉
-        let closed = false
+        //closeCore, 關閉失敗(sequelize之錯誤, 外來值)經diag.err: 由呼叫端直接呼叫時即為其reject之值(R-DIAG); 各函數於finally經closeSi呼叫, 只輸出診斷
+        let closeCore = async () => {
+            if (sequelize === null) {
+                return
+            }
+            try {
+                await sequelize.close()
+            }
+            catch (e) {
+                throw diag.err(e)
+            }
+        }
+
+        //pmClose, 首次呼叫close所得之Promise, 其後每次皆回傳同一個, 令關閉進行中與關閉失敗後再呼叫者亦得實際之結果(R-LIFE-06)
+        let pmClose = null
 
         return {
             mds,
             jet,
             err,
-            close: async() => {
-                if (closed) {
-                    return
-                }
-                closed = true
-                if (sequelize !== null) {
-                    //關閉失敗(sequelize之錯誤, 外來值)經diag.err: 由呼叫端直接呼叫時即為其reject之值(R-DIAG); 各函數於finally經closeSi呼叫, 只輸出診斷
-                    try {
-                        await sequelize.close()
-                    }
-                    catch (e) {
-                        throw diag.err(e)
-                    }
-                }
+            close: () => {
+                //closeCore於then內才執行, 令其執行途中再呼叫close者亦得同一個
+                pmClose = pmClose ?? Promise.resolve().then(closeCore)
+                return pmClose
             },
         }
     }
@@ -1062,7 +1069,7 @@ function WOrmMdb(opt = {}) {
 
 
     /**
-     * 寫入前檢核各筆之位元組值與Blob能否存入，並換算二進位欄之值(R-BYTES)
+     * 寫入前檢核各筆之值能否存入：位元組值與Blob(R-BYTES)、沒有可寫入之形式者(R-VALFORM)，並換算二進位欄之值
      *
      * 註: 本套件不執行model之setter與hook，亦不採用預設值，所給之值即存入之值，故以所給之值判定
      * 註: 須先於chkDates，令save於日期欄收到位元組值時為該筆失敗而非整批reject
@@ -1074,32 +1081,54 @@ function WOrmMdb(opt = {}) {
      * @param {Object} md 輸入model物件
      * @param {Array} cols 輸入資料表欄位名陣列
      * @param {Array} data 輸入數據陣列
+     * @param {Boolean} bWhole 輸入是否任一筆不可存入即整批拒絕
      * @returns {Promise} 回傳Promise，resolve回傳{msgs,bins,toRows}，msgs為與data等長之訊息陣列(可存入者為null)，連線失敗時reject
      */
-    async function chkBytes(si, md, cols, data) {
+    async function chkBytes(si, md, cols, data, bWhole) {
 
-        //decls, 宣告為二進位且有任一筆給值之欄
-        let decls = getDeclBins(get(md, ['rawAttributes']), cols, opt.pk).filter((c) => {
-            return data.some((v) => {
+        //binCols, texts, 宣告為二進位之欄與文字欄
+        let attrs = get(md, ['rawAttributes'])
+        let binCols = getDeclBins(attrs, cols, opt.pk)
+        let texts = new Set(cols.filter((c) => {
+            return isTextCol(attrs, c)
+        }))
+        let chkRow = (v, k, cs, bins) => {
+            return cvRowBytes(v, cs, bins, `data[${k}]`, texts)
+        }
+
+        //rs, 先檢核宣告不為二進位之各欄, 令值沒有可寫入之形式者於送出任何語句之前即定案(R-VALFORM-02)
+        let others = cols.filter((c) => {
+            return !binCols.includes(c)
+        })
+        let bins = new Set()
+        let rs = map(data, (v, k) => {
+            return chkRow(v, k, others, bins)
+        })
+
+        //bRefused, 是否已可整批拒絕
+        let bRefused = bWhole && rs.some((r) => {
+            return r.bNoForm
+        })
+
+        //decls, 宣告為二進位且有任一筆給值之欄; 已定案之各筆不計, 已可整批拒絕者不須再查
+        let decls = binCols.filter((c) => {
+            return !bRefused && data.some((v, k) => {
                 let x = get(v, [c])
-                return x !== null && x !== undefined
+                return !rs[k].bNoForm && x !== null && x !== undefined
             })
         })
 
-        //bins
-        let bins = new Set()
+        //bins, 查得二進位欄後, 未定案者再檢核全部欄位並換算
         if (size(decls) > 0) {
             let r = await si.jet.run(getBinCmds(decls))
             if (isBatchFailed(r)) {
                 throw new Error(r.error)
             }
             bins = getBins(decls, r.results)
+            rs = map(data, (v, k) => {
+                return rs[k].bNoForm ? rs[k] : chkRow(v, k, cols, bins)
+            })
         }
-
-        //rs
-        let rs = map(data, (v, k) => {
-            return cvRowBytes(v, cols, bins, `data[${k}]`)
-        })
 
         return {
             msgs: map(rs, 'msg'),
@@ -1892,7 +1921,7 @@ function WOrmMdb(opt = {}) {
      * 讀取即拋錯之data(見類別註解之R-READABLE)與option：發出一次error事件(data為null)後reject固定詞彙invalid data: must be a readable value、invalid option: must be a readable value，資料庫不變
      * 註: 列之主鍵欄為繼承或自有不可列舉者視為未帶(第569項，見類別註解之R-PKOWN-01)：依autoGenPk補新主鍵或整批reject，不以繼承值寫入、不因繼承值而跳過同值之列
      * 註: 批次中有不是物件之元素者整批reject，訊息invalid data[索引]: must be an object(見類別註解之R-ROWSHAPE-01)
-     * 註: 位元組值與Blob能否存入之檢核見類別註解之R-BYTES，任一筆不可存入即整批reject，不寫入任何一筆；大型值於送出前皆存於記憶體，宜分批
+     * 註: 值能否存入之檢核見類別註解之R-BYTES與R-VALFORM，任一筆不可存入即整批reject，不寫入任何一筆；大型值於送出前皆存於記憶體，宜分批
      * 註: 撞鍵者之核對以Jet為準：先以快速鍵對應，對不上者以=語句查詢，仍不存在即撞及其他唯一索引而整批reject
      * 註: 任一筆因其他唯一索引、型別等原因失敗時整批reject，多筆者以交易回滾，資料庫與呼叫前相同；主鍵已存在而被略過之筆不送Jet，其他欄位之型別不再由Jet檢查；
      * 多筆時先以主鍵查詢，故model之主鍵型別須與資料表之欄型一致，不一致者以Jet之型別不符錯誤reject
@@ -1980,8 +2009,8 @@ function WOrmMdb(opt = {}) {
                 return procPk(md, v, k, 'insert').v
             })
 
-            //chkBytes, 位元組值與Blob能否存入之整批預檢, 以索引最小者為準(R-BYTES)
-            let { msgs, toRows } = await chkBytes(si, md, cols, data)
+            //chkBytes, 各筆之值能否存入之整批預檢, 以索引最小者為準(R-BYTES、R-VALFORM)
+            let { msgs, toRows } = await chkBytes(si, md, cols, data, true)
             let msgBytes = firstWf(msgs)
             if (msgBytes !== null) {
                 throw ownErr(msgBytes)
@@ -2066,7 +2095,7 @@ function WOrmMdb(opt = {}) {
      * 讀取即拋錯之data與option(見類別註解之R-READABLE)：發出一次error事件(data為null)後reject固定詞彙，資料庫不變
      * 註: 列之主鍵欄為繼承或自有不可列舉者視為未帶(第569項，見類別註解之R-PKOWN-01)：依autoGenPk補新主鍵或整批reject，不以繼承值寫入、不因繼承值撞鍵
      * 註: 批次中有不是物件之元素者整批reject，訊息invalid data[索引]: must be an object(見類別註解之R-ROWSHAPE-01)
-     * 註: 位元組值與Blob能否存入之檢核見類別註解之R-BYTES，任一筆不可存入即整批reject，不寫入任何一筆；大型值於送出前皆存於記憶體，宜分批
+     * 註: 值能否存入之檢核見類別註解之R-BYTES與R-VALFORM，任一筆不可存入即整批reject，不寫入任何一筆；大型值於送出前皆存於記憶體，宜分批
      * 註: [全有全無]以Jet之交易(OleDbTransaction)包覆全部插入語句達成，任一筆失敗即回滾，
      * 故reject之後資料庫狀態與呼叫前相同，無須補償動作；同批含重複主鍵者亦於交易內被偵測為衝突；結果不明者(逾時、結果檔讀不到，見類別註解)除外
      * 註: 遇他方鎖定者等候後整批重做(見類別註解)，至opt.queryTimeoutMs仍未解除則以Jet之錯誤reject，不寫入任何一筆
@@ -2140,8 +2169,8 @@ function WOrmMdb(opt = {}) {
                 return procPk(md, v, k, 'insertBulk').v
             })
 
-            //chkBytes, 位元組值與Blob能否存入之整批預檢, 以索引最小者為準(R-BYTES)
-            let { msgs, toRows } = await chkBytes(si, md, cols, data)
+            //chkBytes, 各筆之值能否存入之整批預檢, 以索引最小者為準(R-BYTES、R-VALFORM)
+            let { msgs, toRows } = await chkBytes(si, md, cols, data, true)
             let msgBytes = firstWf(msgs)
             if (msgBytes !== null) {
                 throw ownErr(msgBytes)
@@ -2234,7 +2263,7 @@ function WOrmMdb(opt = {}) {
      * 不隨opt.autoGenPk與option.autoInsert改變；讀取即拋錯之data與option(見類別註解之R-READABLE)：發出一次error事件(data為null)後reject固定詞彙，資料庫不變
      * 註: 列之主鍵欄為繼承或自有不可列舉者視為未帶(第569項，見類別註解之R-PKOWN-01)：依autoGenPk補新主鍵或整批reject，不以繼承值更新或覆寫庫內同值之列
      * 註: 批次中有不是物件之元素者整批reject而不降為該筆失敗，訊息invalid data[索引]: must be an object(見類別註解之R-ROWSHAPE-01)
-     * 註: 位元組值與Blob能否存入之檢核見類別註解之R-BYTES，不可存入者(autoInsert為false者亦然)該筆ok為0並附err，同批其餘筆照常；二進位欄以位元組比較[內容相同]
+     * 註: 值能否存入之檢核見類別註解之R-BYTES與R-VALFORM，不可存入者(autoInsert為false者亦然)該筆ok為0並附err，同批其餘筆照常；二進位欄以位元組比較[內容相同]
      * 註: 各回合之預讀與寫入皆整批送出，故N筆數據於無衝突時僅需2次呼叫exe而非2N次；宣告為二進位之欄有給值時另加1次以查詢其於Jet之欄型
      *
      * @memberOf WOrmMdb
@@ -2355,8 +2384,8 @@ function WOrmMdb(opt = {}) {
                     })
                 }
 
-                //chkBytes, 位元組值與Blob能否存入之預檢, 不可存入者(含autoInsert為false者)該筆ok為0並附err, 不中斷同批其餘筆(R-BYTES)
-                let { msgs: msgsBytes, bins, toRows } = await chkBytes(si, md, cols, getPends())
+                //chkBytes, 各筆之值能否存入之預檢, 不可存入者(含autoInsert為false者)該筆ok為0並附err, 不中斷同批其餘筆(R-BYTES、R-VALFORM)
+                let { msgs: msgsBytes, bins, toRows } = await chkBytes(si, md, cols, getPends(), false)
                 each(msgsBytes, (m, k) => {
                     if (m !== null) {
                         rests[k] = {

@@ -107,8 +107,8 @@ let viaListener = async (v, ext = {}) => {
 }
 
 
-//rowThrow, name欄之值為類別實例之一列, 其轉為文字(toString)時拋出v: 於整批流程內產生寫入語句時發生
-//(列本身之繼承getter不被讀取, 故不能作為外來錯誤之來源, 見R-WF-04)
+//rowThrow, 數值欄value之值為類別實例之一列, 其轉為文字(toString)時拋出v: 於整批流程內產生寫入語句時發生
+//(文字欄之物件先被拒絕而不讀取其toString之結果, 見R-VALFORM-01; 列本身之繼承getter不被讀取, 故不能作為外來錯誤之來源, 見R-WF-04)
 let rowThrow = (v, id) => {
     class Val {
         constructor() {
@@ -119,15 +119,19 @@ let rowThrow = (v, id) => {
             throw v
         }
     }
-    return { id, name: new Val() }
+    return { id, value: new Val() }
 }
 
 
-//rowThrowWf, name欄之值為類別實例之一列, 其原型上之可列舉getter被呼叫即拋出v
+//rowThrowWf, 數值欄value之值為類別實例之一列, 其原型上之可列舉getter被呼叫即拋出v
 let rowThrowWf = (v, id) => {
     class Val {
         constructor() {
             this.value = 1
+        }
+
+        toString() {
+            return '1'
         }
     }
     Object.defineProperty(Val.prototype, 'x', {
@@ -137,11 +141,11 @@ let rowThrowWf = (v, id) => {
         enumerable: true,
         configurable: true,
     })
-    return { id, name: new Val() }
+    return { id, value: new Val() }
 }
 
 
-//viaBatch, 外來值v由呼叫端數據之name欄之值於insert之整批流程中拋出 → reject值與error事件
+//viaBatch, 外來值v由呼叫端數據之value欄之值於insert之整批流程中拋出 → reject值與error事件
 let viaBatch = async (v, url = URL_C, fn = 'insert') => {
     let w = mk(url, 'users')
     let evs = withEvents(w)

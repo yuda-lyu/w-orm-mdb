@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>valForm.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="WOrmMdb.html">WOrmMdb</a><ul class='methods'><li data-type='method'><a href="WOrmMdb.html#.createStorage">createStorage</a></li><li data-type='method'><a href="WOrmMdb.html#.del">del</a></li><li data-type='method'><a href="WOrmMdb.html#.delAll">delAll</a></li><li data-type='method'><a href="WOrmMdb.html#.genModelsByTabs">genModelsByTabs</a></li><li data-type='method'><a href="WOrmMdb.html#.initAdodb">initAdodb</a></li><li data-type='method'><a href="WOrmMdb.html#.insert">insert</a></li><li data-type='method'><a href="WOrmMdb.html#.insertBulk">insertBulk</a></li><li data-type='method'><a href="WOrmMdb.html#.save">save</a></li><li data-type='method'><a href="WOrmMdb.html#.select">select</a></li><li data-type='method'><a href="WOrmMdb.html#.selectByPk">selectByPk</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#castPkFind">castPkFind</a></li><li><a href="global.html#chkFindColKind">chkFindColKind</a></li><li><a href="global.html#chkPkWf">chkPkWf</a></li><li><a href="global.html#cvReadBins">cvReadBins</a></li><li><a href="global.html#cvRowBytes">cvRowBytes</a></li><li><a href="global.html#ensureBins">ensureBins</a></li><li><a href="global.html#escId">escId</a></li><li><a href="global.html#escVal">escVal</a></li><li><a href="global.html#fillPkSlots">fillPkSlots</a></li><li><a href="global.html#genInnerKeys">genInnerKeys</a></li><li><a href="global.html#genLockWait">genLockWait</a></li><li><a href="global.html#getDeclBins">getDeclBins</a></li><li><a href="global.html#getDeleteAll">getDeleteAll</a></li><li><a href="global.html#getDeleteByPk">getDeleteByPk</a></li><li><a href="global.html#getEquals">getEquals</a></li><li><a href="global.html#getImportErr">getImportErr</a></li><li><a href="global.html#getInsert">getInsert</a></li><li><a href="global.html#getIsBin">getIsBin</a></li><li><a href="global.html#getNoForm">getNoForm</a></li><li><a href="global.html#getPkType">getPkType</a></li><li><a href="global.html#getSelectAll">getSelectAll</a></li><li><a href="global.html#getSelectByPk">getSelectByPk</a></li><li><a href="global.html#getSelectByPks">getSelectByPks</a></li><li><a href="global.html#getSets">getSets</a></li><li><a href="global.html#getUpdate">getUpdate</a></li><li><a href="global.html#inJetDate">inJetDate</a></li><li><a href="global.html#inJetYear">inJetYear</a></li><li><a href="global.html#initSequelize">initSequelize</a></li><li><a href="global.html#isBatchFailed">isBatchFailed</a></li><li><a href="global.html#isBinRow">isBinRow</a></li><li><a href="global.html#isPkCol">isPkCol</a></li><li><a href="global.html#isTextCol">isTextCol</a></li><li><a href="global.html#jetOpen">jetOpen</a></li><li><a href="global.html#kFast">kFast</a></li><li><a href="global.html#kLoose">kLoose</a></li><li><a href="global.html#normDates">normDates</a></li><li><a href="global.html#normPk">normPk</a></li><li><a href="global.html#parseObj">parseObj</a></li><li><a href="global.html#parseRows">parseRows</a></li><li><a href="global.html#queryMemory">queryMemory</a></li><li><a href="global.html#readRows">readRows</a></li><li><a href="global.html#runLocked">runLocked</a></li><li><a href="global.html#toBinary">toBinary</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">valForm.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import { types } from 'util'
+import get from 'lodash-es/get.js'
+import isDate from 'lodash-es/isDate.js'
+import isfun from 'wsemi/src/isfun.mjs'
+import { isBinCol } from 'w-orm-reladb/src/cvBytes.mjs'
+import { getColKind } from 'w-orm-reladb/src/cvFind.mjs'
+
+
+//欄位值有無可寫入之形式(R-VALFORM, 見sgud/rule/rulebook_valform.md)
+//字串、數值、布林、日期與二進位以外之值只能以String(v)寫入語句: 一般物件成為[object Object], 陣列成為逗號相連之文字, 寫入成功而內容已失, 故須拒絕
+
+
+//KINDS_VALUE, 數值、日期、布林欄(getColKind之分類): 所給之文字由Jet換算為該欄之值, 不能換算者由Jet拒絕
+const KINDS_VALUE = ['int', 'num', 'date', 'dateonly', 'bool']
+
+
+//RE_TEXT, model內以字串所寫之型別何者為文字欄
+const RE_TEXT = /char|text|clob|memo|string|enum|uuid|guid|json/i
+
+
+/**
+ * 由model之宣告判定欄位是否以文字存放
+ *
+ * 註: 宣告為二進位者亦計入：於Jet確為二進位者不用本判定，用到者只有於Jet為文字之欄(見bytes.mjs)
+ *
+ * @param {Object} attrs 輸入model之rawAttributes
+ * @param {String} c 輸入欄位名
+ * @returns {Boolean} 回傳布林值
+ */
+function isTextCol(attrs, c) {
+    let type = get(attrs, [c, 'type'])
+    if (typeof type === 'string') {
+        return isBinCol(type) || RE_TEXT.test(type)
+    }
+    return !KINDS_VALUE.includes(getColKind(attrs, c)) &amp;&amp; get(type, 'key') !== 'TIME'
+}
+
+
+//hasText, 物件轉為文字時是否有自己之寫法(如Decimal、moment), 而非Object.prototype之[object Object]
+let hasText = (v) => {
+    return isfun(v[Symbol.toPrimitive]) || (isfun(v.toString) &amp;&amp; v.toString !== Object.prototype.toString)
+}
+
+
+/**
+ * 取沒有可寫入形式之欄位值之種類
+ *
+ * 註: 有自己之文字寫法之物件，於文字欄仍拒絕(由存入之文字看不出原為何物)，於其他欄由Jet換算其文字
+ * 註: 包裝物件(Symbol者除外)同其內之值，日期物件另有寫法
+ *
+ * @param {*} v 輸入欄位值，位元組值與Blob須先排除(見bytes.mjs)
+ * @param {Boolean} [bText=false] 輸入是否為文字欄
+ * @returns {String} 回傳種類之固定詞彙，有可寫入之形式者回傳空字串
+ */
+function getNoForm(v, bText = false) {
+    if (isfun(v)) {
+        return 'a function'
+    }
+    if (typeof v === 'symbol') {
+        return 'a symbol'
+    }
+    if (typeof v !== 'object' || v === null || isDate(v)) {
+        return ''
+    }
+    if (types.isBoxedPrimitive(v)) {
+        return types.isSymbolObject(v) ? 'a symbol' : ''
+    }
+    if (Array.isArray(v)) {
+        return 'an array'
+    }
+    return bText || !hasText(v) ? 'an object' : ''
+}
+
+
+export { isTextCol, getNoForm }
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Jan 02 2027 18:38:03 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

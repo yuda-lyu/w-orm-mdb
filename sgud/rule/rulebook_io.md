@@ -93,6 +93,13 @@
 - 呼叫端直接呼叫 `init()` 所回傳之 `close` 者照舊拒絕。
 - 與 w-orm-reladb 之差異:該套件之 `select`、`selectByPk` 於關閉失敗時仍拒絕;本套件之 sequelize 只在記憶體內,數據皆由執行檔讀得且連線已關閉,關閉失敗不影響所得之列。
 
+## R-LIFE-06 重複呼叫 `close` 皆得實際之結果
+
+- `init()` 所回傳之 `close` 只關閉一次:記下首次呼叫之 Promise,其後每次皆回傳同一個.關閉進行中再呼叫者等到關閉完成才 resolve,關閉失敗者每次皆以同一錯誤拒絕.
+- 不得以旗標略過其後之呼叫:旗標於關閉完成之前即設定,再呼叫者會在關閉尚未完成,或已失敗時得到成功.
+- 關閉之動作於 Promise 建立之後才執行,故關閉途中(如 sequelize 之 hook)再呼叫者亦得同一個 Promise.
+- 沒有 sequelize 可關閉者(匯入 model 失敗)照樣 resolve.
+
 ## R-PATH-01 欄名不作為路徑字串解析
 
 - 以欄名、`opt.pk` 或 model 名稱取值者一律用陣列路徑(`get(v, [opt.pk])`)或自有屬性,不用樣板字串,令名稱含 `.` 者不被拆成巢狀路徑。
@@ -216,6 +223,7 @@
 | R-LOCK-01 | `test/unit-locked.test.mjs`(替身:上限與其預設值、間隔、只重做未生效者、與撞鍵分開計、同批同鍵依序生效〔K7〕;真 Jet:他方行程以交易寫入期間各種寫入皆成功) |
 | R-INS-01 | `test/unit-insert-atomic.test.mjs`(真 Jet:另有唯一索引、型別錯誤、大小寫與全半形、同批變體、多行程重疊主鍵、啟動次數)、`test/unit-jet-io.test.mjs`(交易內查詢只於失敗時讀取)、`test/unit-insert.test.mjs`、`test/unit-concurrency.test.mjs` |
 | R-LIFE-05 | `test/unit-close-failed.test.mjs`(七個函數成功與失敗各一案) |
+| R-LIFE-06 | `test/unit-close-failed.test.mjs`(L5:進行中與失敗後再呼叫、關閉途中再呼叫、匯入失敗者)、`test/unit-instance-lifecycle.test.mjs`(首次並行) |
 | R-PATH-01 | `test/unit-path-keys.test.mjs`(純函數、替身實例、原始碼掃描) |
 | R-SAVESAME-01 | `test/unit-save.test.mjs` |
 | R-STORAGE-01 | `test/unit-create-storage-kind.test.mjs`、`test/unit-create-storage.test.mjs` |

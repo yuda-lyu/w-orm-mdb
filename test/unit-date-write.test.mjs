@@ -258,13 +258,23 @@ if (isWindows()) {
                 })
             }
 
-            it('字串包裝物件、陣列、自訂toString之物件(escVal以String(v)當字串寫出)與字串同判定', async function() {
-                for (let mkv of [() => new String('0050-06-15'), () => ['0050-06-15'], () => ({ toString: () => '0050-06-15' })]) {
+            it('字串包裝物件、自訂toString之物件(escVal以String(v)當字串寫出)與字串同判定; 陣列不論其內之日期是否合法皆不可存入', async function() {
+                for (let mkv of [() => new String('0050-06-15'), () => ({ toString: () => '0050-06-15' })]) {
                     for (let fn of ['insert', 'insertBulk', 'save']) {
                         await reset([])
                         let { w } = mk()
                         let err = await w[fn]([{ id: 'good', fDate: GOOD() }, { id: 'x', fDate: mkv() }]).catch((e) => e)
                         assert.strict.ok(err instanceof Error && MSG.test(err.message), `${fn} ${String(mkv())} ${err && err.message}`)
+                        assert.strict.strictEqual(await snap(), '[]')
+                    }
+                }
+                //陣列: 先於日期檢核拒絕, save為該筆失敗(R-VALFORM-02)
+                for (let v of [['0050-06-15'], ['2026-06-15 12:00:00']]) {
+                    for (let fn of ['insert', 'insertBulk', 'save']) {
+                        await reset([])
+                        let { w } = mk()
+                        let r = await w[fn]([{ id: 'x', fDate: v }]).catch((e) => e)
+                        assert.strict.strictEqual(fn === 'save' ? r[0].err : r.message, 'invalid data: an array can not be stored at [data[0].fDate]', fn)
                         assert.strict.strictEqual(await snap(), '[]')
                     }
                 }

@@ -2,6 +2,7 @@ import get from 'lodash-es/get.js'
 import isString from 'lodash-es/isString.js'
 import { isBytes, isBinCol } from 'w-orm-reladb/src/cvBytes.mjs'
 import { isPkCol } from './pk.mjs'
+import { getNoForm } from './valForm.mjs'
 
 
 //二進位欄與位元組值之檢核及換算(R-BYTES)
@@ -65,9 +66,10 @@ function toBinary(v) {
  * @param {Array} cols 輸入資料表欄位名陣列
  * @param {Set} bins 輸入二進位欄之欄位名集合
  * @param {String} root 輸入訊息所用之該列位置，如data[0]
- * @returns {Object} 回傳{msg,vs}，msg為不可存入之訊息，可存入者為null並附vs，vs為{欄名:Buffer}
+ * @param {Set} [texts=new Set()] 輸入文字欄之欄位名集合
+ * @returns {Object} 回傳{msg,vs,bNoForm}，msg為不可存入之訊息，可存入者為null並附vs，vs為{欄名:Buffer}，bNoForm為是否因值沒有可寫入之形式而不可存入
  */
-function cvRowBytes(row, cols, bins, root) {
+function cvRowBytes(row, cols, bins, root, texts = new Set()) {
     let kvs = []
     for (let c of cols) {
         let v = Object.prototype.hasOwnProperty.call(row, c) ? row[c] : undefined
@@ -80,6 +82,10 @@ function cvRowBytes(row, cols, bins, root) {
         if (!bins.has(c)) {
             if (isBytes(v)) {
                 return { msg: `invalid data: bytes can not be stored at [${root}.${c}]` }
+            }
+            let what = getNoForm(v, texts.has(c))
+            if (what !== '') {
+                return { msg: `invalid data: ${what} can not be stored at [${root}.${c}]`, bNoForm: true }
             }
             continue
         }

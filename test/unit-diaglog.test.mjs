@@ -105,7 +105,7 @@ describe('原始碼盤點(R-DIAG-00、R-DIAG-09)', function() {
         let c = code('WOrmMdb.mjs').join('\n')
         assert.ok(/^const SAFE_KEYS = \['stmt', 'mode', 'name', 'type'\]$/m.test(c), 'SAFE_KEYS')
         //帳號與密碼各登記網址內所寫者與百分比解碼後者兩種形式(R-URLCRED-01)
-        assert.ok(/let diag = getDiag\(opt, \{\s*secrets: getDiagSecrets\(\{ urls: \[opt\.url\], username: \[credRaw\.username, username\], password: \[credRaw\.password, password\], paths: \[storageRaw, path\.normalize\(storageRaw\), opt\.storage\] \}\),\s*patterns: \['mdbUrl'\],\s*safeKeys: SAFE_KEYS,\s*\}\)/.test(c), 'getDiag之cfg宣告(secrets、patterns、safeKeys)')
+        assert.ok(/let diag = getDiag\(opt, \{\s*secrets: getDiagSecrets\(\{ urls: \[opt\.url\], username: \[credRaw\.username, username\], password: \[credRaw\.password, password\], paths: \[storageRaw, opt\.storage\] \}, \{ expandPaths: true \}\),\s*patterns: \['mdbUrl'\],\s*safeKeys: SAFE_KEYS,\s*\}\)/.test(c), 'getDiag之cfg宣告(secrets、patterns、safeKeys)')
         assert.ok(/maskDiagUrl\(opt\.url, \{ schemes: SCHEMES \}\)/.test(c) && /^const SCHEMES = \['mdb'\]$/m.test(c), 'throwUrlErr經maskDiagUrl(schemes mdb)')
     })
 

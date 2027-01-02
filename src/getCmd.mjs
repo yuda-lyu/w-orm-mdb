@@ -6,6 +6,7 @@ import chkOrmStr from 'wsemi/src/chkOrmStr.mjs'
 import { ownErr } from 'w-orm-reladb/src/ownErr.mjs'
 import { YEAR_MIN, YEAR_MAX, inJetDate } from './dateRange.mjs'
 import { isPkCol } from './pk.mjs'
+import { getNoForm } from './valForm.mjs'
 
 
 //以Date.prototype之方法取本地分量, 不讀物件自帶或子類別覆寫之方法, 令序列化之值即檢核之值(見dateRange.mjs)
@@ -58,6 +59,7 @@ function escId(s) {
  * 註: 不可用N'...'前綴，該為SQL Server語法，Jet不支援
  * 註: Buffer以0x...表示，長度0者以空字串表示(Jet視0x為語法錯誤)；只有二進位欄之值會是Buffer，其他欄位之位元組值已由寫入前檢核拒絕(見bytes.mjs，R-BYTES)
  * 註: 日期物件以#...#表示(本地分量，秒以下捨去；本地年須在100–9999，否則拋出，見dateRange.mjs)，字串則維持引號由Jet自行隱式轉換
+ * 註: 沒有可寫入之形式者拋出(見valForm.mjs，R-VALFORM)；此處不知欄型，文字欄之有自己之文字寫法之物件由寫入前檢核拒絕
  *
  * @param {*} v 輸入值
  * @returns {String} 回傳Jet值常值字串
@@ -100,7 +102,13 @@ function escVal(v) {
         return `#${s}#`
     }
 
-    //string與其餘型別, 字串包裝物件亦以String(v)取為原始字串(後續檢核與跳脫皆作用於同一個原始字串)
+    //沒有可寫入之形式者(一般物件、陣列、函數等), 為寫入前整批預檢(WOrmMdb.mjs之chkBytes)之最後一道防線, 令其不以[object Object]等文字寫入(R-VALFORM)
+    let what = getNoForm(v)
+    if (what !== '') {
+        throw ownErr(`invalid data: ${what} can not be stored`)
+    }
+
+    //string與其餘型別, 包裝物件與有自己之文字寫法之物件以String(v)取為原始字串(後續檢核與跳脫皆作用於同一個原始字串)
     let s = typeof v === 'string' ? v : String(v)
 
     //孤立代理, 經exe之UTF-8轉換會被改寫為U+FFFD而使寫入值與讀回值不同(或定位到他筆), 為寫入前整批預檢(WOrmMdb.mjs之chkWf)的最後一道防線:

@@ -17,7 +17,8 @@
 | 讀取即拋錯之輸入 | `sgud/rule/rulebook_readable.md` | 呼叫端給的資料容器、選項、selectByPk 之 pk 讀取即拋錯者,以 wsemi 之 `chkReadable` 分辨「不可讀」與「型別不符」,不可讀者依原失敗通道以固定詞彙拒絕;存取器拋錯與複製階段之巢狀不可讀值亦轉固定詞彙、與頂層不可讀同通道(2026-11-20 新增,第 557 項,w-orm 系列規則二與全族對齊口徑 A1~A6) | `R-READABLE` |
 | 連線開啟 | `sgud/rule/rulebook_open.md` | 併發開啟 mdb 時開啟階段暫態失敗(Jet 3734/3050/3045/3031/3049/3356)之有限重試,及其前提(`openFailed` 恆代表零語句已執行)、永久性失敗之回報時間(2026-11-05 新增,第 319 項;`rulebook_data.md` 之 LD4 已解) | `R-OPEN`(含 LO1~LO5) |
 | 二進位欄與位元組值 | `sgud/rule/rulebook_bytes.md` | 二進位欄之判定、存入與讀回、不可存入者之拒絕、上限、舊資料(2026-12-27 新增,第 1673 項) | `R-BYTES`(含 LB1~LB7) |
-| 執行檔往返、多筆寫入與對外結果 | `sgud/rule/rulebook_io.md` | 查詢結果與結果檔之完整性、整批失敗之拒絕、執行時限、中介檔、寫入遇他方鎖定之等候、多筆 `insert` 全有全無、關閉失敗、欄名路徑、`createStorage` 之種類判定、決定儲存位置之設定、網址帳密之編碼、`change` 事件之複本、錯誤訊息文字、寫入欄位之取法、`save` 之內容比較、選項之無效值 | `R-ROWS`、`R-BATCH`、`R-TIMEOUT`、`R-TEMPFILE`、`R-LOCK`、`R-INS`、`R-LIFE-05`、`R-PATH`、`R-STORAGE`、`R-STOREOPT`、`R-URLCRED`、`R-EVCOPY`、`R-ERRMSG`、`R-ROWFORM`、`R-SAVESAME`、`R-OPTVAL`(含 LIO1~LIO7) |
+| 執行檔往返、多筆寫入與對外結果 | `sgud/rule/rulebook_io.md` | 查詢結果與結果檔之完整性、整批失敗之拒絕、執行時限、中介檔、寫入遇他方鎖定之等候、多筆 `insert` 全有全無、關閉失敗、欄名路徑、`createStorage` 之種類判定、決定儲存位置之設定、網址帳密之編碼、`change` 事件之複本、錯誤訊息文字、寫入欄位之取法、`save` 之內容比較、選項之無效值 | `R-ROWS`、`R-BATCH`、`R-TIMEOUT`、`R-TEMPFILE`、`R-LOCK`、`R-INS`、`R-LIFE-05`、`R-LIFE-06`、`R-PATH`、`R-STORAGE`、`R-STOREOPT`、`R-URLCRED`、`R-EVCOPY`、`R-ERRMSG`、`R-ROWFORM`、`R-SAVESAME`、`R-OPTVAL`(含 LIO1~LIO7) |
+| 沒有可寫入形式之欄位值 | `sgud/rule/rulebook_valform.md` | 物件、陣列、函數、Symbol 於寫入前拒絕,不存成走樣之文字;`JSON` 欄之處置(2027-01-02 新增) | `R-VALFORM`(含 LVF1~LVF5) |
 | 事件、快照與列之形狀 | `sgud/rule/rulebook_evt.md` | 每個監聽函數皆被呼叫而其出錯不影響操作、引數於呼叫當下取快照、檢核之值即寫入之值、列之形狀與批次中不是物件之元素(2026-12-29 新增) | `R-EVSEND`、`R-CALLSNAP`、`R-OWNDATA`、`R-ROWSHAPE` |
 
 分拆當時各檔位元組數:`rulebook_pk.md` 12,376、`rulebook_find.md` 37,198、`rulebook_float.md` 26,037、`rulebook_data.md` 33,780、`rulebook_diag.md` 29,622、`rulebook_bin.md` 5,763、本檔(索引)另計。

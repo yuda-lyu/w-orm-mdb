@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import util from 'util'
 import assert from 'assert'
+import { pathToFileURL } from 'url'
 import { importSrc, getSrcDir } from './tools/srcDir.mjs'
 import { isWindows, setupStorage, cleanStorage, mkOpt } from './unit-setup.mjs'
 import { scenario, scenarioWrongPw, normScenario, ID, PW } from './tools/diagScenario.mjs'
@@ -670,6 +671,43 @@ if (isWindows()) {
                 assert.strictEqual(orig.message, `boom ${UP}`)
                 assert.strictEqual(got[0][2].message, 'boom ***')
                 assert.notStrictEqual(got[0][2], orig)
+            })
+
+        })
+
+        describe('資料庫檔案路徑遮罩(R-DIAG-02)', function() {
+
+            it('訂閱函數之錯誤訊息含資料庫檔案路徑之各種寫法: logDetail與funLog之細節皆遮罩, 其後之文字保留', async function() {
+                //檔名含#與~: 檔案網址內成為%23與%7E, 與路徑之一般編碼不同
+                let fp = `${ss.fdTmp}/a#1~.mdb`
+                fs.copyFileSync(ss.fpStorage, fp)
+                let abs = path.resolve(fp)
+                let forms = {
+                    原樣: fp,
+                    正規化: path.normalize(fp),
+                    絕對路徑: abs,
+                    正斜線: abs.replace(/\\/g, '/'),
+                    跳脫之反斜線: abs.replace(/\\/g, '\\\\'),
+                    檔案網址: pathToFileURL(abs).href,
+                    檔案網址而中文不編碼: `file:///${abs.replace(/\\/g, '/')}`,
+                }
+                for (let [k, v] of Object.entries(forms)) {
+                    let got = []
+                    let run = async (ext) => {
+                        let w = wo(mkOpt(fp, ext))
+                        w.on('change', () => {
+                            throw new Error(`boom [${v}] ${ID}`)
+                        })
+                        await w.insert({ id: VID, name: 'n' })
+                        await w.del({ id: VID })
+                    }
+                    let cp = await capture(() => run({ logDetail: true }))
+                    await run({ funLog: (...a) => got.push(a) })
+                    for (let msg of [cp.lines[0].args[1].message, got[0][2].message]) {
+                        assert.ok(!msg.includes('.mdb'), `${k}: 應遮罩`)
+                        assert.ok(msg.includes('***') && msg.endsWith(`] ${ID}`), `${k}: 其後之文字應保留`)
+                    }
+                }
             })
 
         })

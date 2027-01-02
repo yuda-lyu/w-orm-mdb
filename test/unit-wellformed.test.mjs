@@ -54,9 +54,10 @@ describe('WOrmMdb wellformed 純函數(R-WF-01)', function() {
 describe('WOrmMdb wellformed escVal最後防線(R-WF-02)', function() {
 
     it('字串進入SQL文字之唯一出口: 孤立代理拋錯且不回顯值, NUL維持現況(不由此拒收)', function() {
-        for (let v of [H, L, '\uD800', new String(H), { toString() { return 'x\uDC00' } }, ['ok', H]]) { // eslint-disable-line no-new-wrappers, brace-style
+        for (let v of [H, L, '\uD800', new String(H), { toString() { return 'x\uDC00' } }]) { // eslint-disable-line no-new-wrappers, brace-style
             assert.strict.throws(() => escVal(v), (err) => err.message === `invalid data: ${WHY_LONE}`, `escVal(${typeof v})`)
         }
+        assert.strict.throws(() => escVal(['ok', H]), (err) => err.message === 'invalid data: an array can not be stored', '陣列沒有可寫入之形式(R-VALFORM-03)')
         assert.strict.strictEqual(escVal('a\u{1F600}'), `'a\u{1F600}'`)
         assert.strict.strictEqual(escVal('a�'), `'a�'`)
         assert.strict.strictEqual(escVal(`it's`), `'it''s'`)
@@ -337,11 +338,12 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual([rs[0].ok, rs[1].ok, rs[1].err], [1, 0, msg])
             })
 
+            //文字欄之自訂toString先由R-VALFORM拒絕, 故以數值欄驗(tt表之fDbl)
             it('最後防線(escVal): 自訂toString之輸出含孤立代理(chkOrmData看不到)時整批reject、DB不變、不寫入被改寫為U+FFFD之值', async function() {
                 for (let api of ['insert', 'insertBulk', 'save']) {
-                    let { w, ev } = freshWo(ctx, {})
-                    let d = mk('g1', { name: { toString() { return H } } }) // eslint-disable-line brace-style
-                    let rej = await w[api]([mk('g0'), d, mk('g2')]).catch((e) => e)
+                    let { w, ev } = freshWo(ctx, { cl: 'tt' }, './test/assets/worm_pk_def.mdb')
+                    let d = { id: 'g1', fDbl: { toString() { return H } } } // eslint-disable-line brace-style
+                    let rej = await w[api]([{ id: 'g0' }, d, { id: 'g2' }]).catch((e) => e)
                     assert.strict.strictEqual(msgOf(rej), `invalid data: ${WHY_LONE}`, `${api}: 最後防線之訊息(無路徑)`)
                     assert.strict.deepStrictEqual(await ids(w), [], `${api}: 不得寫入任何一筆`)
                     assert.strict.deepStrictEqual(ev.order, ['error'], api)
@@ -725,18 +727,18 @@ if (isWindows()) {
             })
 
             //原驗繼承而來之欄位值; 繼承者不再寫入(R-ROWFORM-01), 改驗自有欄位與自有存取器所得之值
-            it('類別列之自有欄位值(陣列、自有存取器回傳之陣列)與呼叫端分離: 呼叫後改動不影響寫入', async function() {
+            it('類別列之自有欄位值(日期、自有存取器回傳之日期)與呼叫端分離: 呼叫後改動不影響寫入', async function() {
                 for (let useStable of [true, false]) {
                     for (let src of ['data', 'getter']) {
-                        let { w } = freshWo(ctx, { useStable })
-                        let shared = ['at-call']
+                        let { w } = freshWo(ctx, { cl: 'tt', useStable }, './test/assets/worm_pk_def.mdb')
+                        let shared = new Date(2026, 5, 15, 12, 30, 45)
                         let d = Object.create({ x: 1 }) //非純物件之列, 經攤平
                         d.id = 'one'
                         if (src === 'data') {
-                            d.name = shared
+                            d.fDate = shared
                         }
                         else {
-                            Object.defineProperty(d, 'name', {
+                            Object.defineProperty(d, 'fDate', {
                                 get() {
                                     return shared
                                 },
@@ -745,9 +747,9 @@ if (isWindows()) {
                             })
                         }
                         let p = w.insert([d])
-                        shared[0] = 'after-call'
+                        shared.setFullYear(1999)
                         await p
-                        assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.name]), [['one', 'at-call']], `${src} useStable:${useStable}`)
+                        assert.strict.deepStrictEqual((await w.select()).map((v) => [v.id, v.fDate]), [['one', '2026-06-15T12:30:45']], `${src} useStable:${useStable}`)
                     }
                 }
             })
@@ -857,14 +859,14 @@ if (isWindows()) {
                 assert.strict.deepStrictEqual(await ids(w), [])
             })
 
-            it('類別列之欄位值為Error、函式、Promise: 與純物件列寫入相同之值(不被改成[object Object]); 其內不良構內容仍被檢出', async function() {
+            it('類別列之欄位值為Error、函式、Promise: 與純物件列同樣拒絕而不寫入(R-VALFORM-01); 其內不良構內容仍先被檢出', async function() {
                 class R {
                     constructor(id, name) {
                         this.id = id
                         this.name = name
                     }
                 }
-                for (let mkv of [() => new Error('ok'), () => function f() {}, () => Promise.resolve(1)]) {
+                for (let [mkv, what] of [[() => new Error('ok'), 'an object'], [() => function f() {}, 'a function'], [() => Promise.resolve(1), 'an object']]) {
                     let { w } = freshWo(ctx, {})
                     //getter回傳(自有存取器)
                     class G {
@@ -873,10 +875,9 @@ if (isWindows()) {
                             Object.defineProperty(this, 'name', { get: () => v, enumerable: true, configurable: true })
                         }
                     }
-                    await w.insert([mk('plain', { name: mkv() }), new R('klass', mkv()), new G('getter', mkv())])
-                    let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
-                    assert.strict.strictEqual(rows.klass, rows.plain, `類別列(自有欄位)與純物件列須寫入相同之值, plain=${rows.plain}`)
-                    assert.strict.strictEqual(rows.getter, rows.plain, `類別列(getter回傳)與純物件列須寫入相同之值, plain=${rows.plain}`)
+                    let rs = await w.save([mk('plain', { name: mkv() }), new R('klass', mkv()), new G('getter', mkv())])
+                    assert.strict.deepStrictEqual(rs.map((r) => [r.ok, r.err]), [0, 1, 2].map((k) => [0, `invalid data: ${what} can not be stored at [data[${k}].name]`]))
+                    assert.strict.deepStrictEqual(await ids(w), [], what)
                 }
                 let { w } = freshWo(ctx, {})
                 let rej = await w.insert([new R('bad1', new Error(`bad${H}`))]).catch((e) => e)
@@ -937,40 +938,43 @@ if (isWindows()) {
                 }
             })
 
-            //genTrigger, 產生寫入語句時其name之toString把target之主鍵改為keep之列
+            //openTt, 以tt表(fStr為文字欄, fDbl為數值欄)取操作物件; genTrigger, 產生寫入語句時其fDbl之toString把target之主鍵改為keep之列
+            let openTt = async () => {
+                let { w } = freshWo(ctx, { cl: 'tt' }, './test/assets/worm_pk_def.mdb')
+                await w.insertBulk([{ id: 'wanted', fStr: 'before' }, { id: 'keep', fStr: 'keep-before' }, { id: 'other', fStr: 'o' }])
+                return w
+            }
             let genTrigger = () => {
                 return {
                     id: 'other',
-                    name: {
+                    fDbl: {
                         target: null,
                         toString() {
                             this.target.id = 'keep'
-                            return 'trigger'
+                            return '7'
                         },
                     },
                 }
             }
 
             it('寫入語句產生過程中之自訂toString改動該列自身之主鍵: 主鍵已定為唯讀, 整批性錯誤, 不寫入任何一筆', async function() {
-                let { w } = freshWo(ctx, {})
-                await w.insertBulk([mk('wanted', { name: 'before' }), mk('keep', { name: 'keep-before' }), mk('other', { name: 'o' })])
+                let w = await openTt()
                 let first = genTrigger()
-                first.name.target = first
-                let rej = await w.save([first, { id: 'wanted', name: 'target-after' }]).catch((e) => e)
+                first.fDbl.target = first
+                let rej = await w.save([first, { id: 'wanted', fStr: 'target-after' }]).catch((e) => e)
                 assert.strict.ok(rej instanceof Error, 'toString改動主鍵須使整批失敗(fail-closed)而非更新到他列')
-                let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
-                assert.strict.deepStrictEqual(rows, { wanted: 'before', keep: 'keep-before', other: 'o' }, '不得寫入任何一筆')
+                let rows = Object.fromEntries((await w.select()).map((v) => [v.id, [v.fStr, v.fDbl]]))
+                assert.strict.deepStrictEqual(rows, { wanted: ['before', null], keep: ['keep-before', null], other: ['o', null] }, '不得寫入任何一筆')
             })
 
             it('寫入語句產生過程中之自訂toString改動同批另一列之主鍵: 各列各自複製故不及於該列, 各筆寫入自己之列', async function() {
-                let { w } = freshWo(ctx, {})
-                await w.insertBulk([mk('wanted', { name: 'before' }), mk('keep', { name: 'keep-before' }), mk('other', { name: 'o' })])
-                let target = { id: 'wanted', name: 'target-after' }
+                let w = await openTt()
+                let target = { id: 'wanted', fStr: 'target-after' }
                 let first = genTrigger()
-                first.name.target = target
+                first.fDbl.target = target
                 assert.strict.deepStrictEqual((await w.save([first, target])).map((r) => [r.nModified, r.ok]), [[1, 1], [1, 1]])
-                let rows = Object.fromEntries((await w.select()).map((v) => [v.id, v.name]))
-                assert.strict.deepStrictEqual(rows, { wanted: 'target-after', keep: 'keep-before', other: 'trigger' })
+                let rows = Object.fromEntries((await w.select()).map((v) => [v.id, [v.fStr, v.fDbl]]))
+                assert.strict.deepStrictEqual(rows, { wanted: ['target-after', null], keep: ['keep-before', null], other: ['o', 7] })
                 assert.strict.strictEqual(target.id, 'wanted', '不寫入呼叫端之物件')
             })
 

@@ -5,11 +5,12 @@ import { isWindows, setupStorage, cleanStorage } from './unit-setup.mjs'
 import { importSrc } from './tools/srcDir.mjs'
 
 
-//spec: sgud/rule/rulebook_io.md 之 R-LIFE-05(結果定案後之關閉失敗)
+//spec: sgud/rule/rulebook_io.md 之 R-LIFE-05(結果定案後之關閉失敗)、R-LIFE-06(重複呼叫close)
 //  L1 各函數成功後關閉自建實例失敗: 照樣resolve原結果, 不發error事件, 每次失敗輸出一行sequelize close failed { mode, errType, errCode }
 //  L2 操作失敗後關閉亦失敗: 以原錯誤reject, error事件為原錯誤
 //  L3 匯入model失敗後關閉亦失敗: 訊息仍為匯入失敗者, 診斷之mode為init
 //  L4 由呼叫端直接呼叫init()回傳之close者照舊reject
+//  L5 重複呼叫init()回傳之close, 含關閉進行中、關閉失敗後與關閉途中再呼叫: 每次皆為首次之Promise, 只關閉一次
 
 
 if (isWindows()) {
@@ -116,6 +117,60 @@ if (isWindows()) {
             let si = await w.init()
             await assert.rejects(si.close(), { message: 'close secret' })
             assert.deepStrictEqual(logs, [])
+        })
+
+        it('L5 init()回傳之close失敗: 進行中與失敗後再呼叫者皆為同一個Promise而照樣reject, 只關閉一次', async function() {
+            let nClose = 0
+            Sequelize.prototype.close = async function() {
+                nClose++
+                await closeOri.call(this)
+                throw new Error('close secret')
+            }
+            let si = await mk().w.init()
+            let pm1 = si.close()
+            let pm2 = si.close()
+            assert.ok(pm1 === pm2, '進行中再呼叫')
+            await assert.rejects(pm1, { message: 'close secret' })
+            await assert.rejects(pm2, { message: 'close secret' })
+            await assert.rejects(si.close(), { message: 'close secret' }, '失敗後再呼叫')
+            assert.equal(nClose, 1)
+        })
+
+        it('L5 init()回傳之close進行中再呼叫: 關閉完成之前不先resolve; 關閉途中由關閉動作自身再呼叫者亦為同一個Promise, 只關閉一次', async function() {
+            let si = await mk().w.init()
+            let nClose = 0
+            let pmRe = null
+            let release = null
+            let gate = new Promise((resolve) => {
+                release = resolve
+            })
+            Sequelize.prototype.close = async function() {
+                nClose++
+                if (nClose === 1) {
+                    pmRe = si.close()
+                }
+                await gate
+                await closeOri.call(this)
+            }
+            let ends = []
+            let pm1 = si.close()
+            let pm2 = si.close()
+            pm1.then(() => ends.push(1))
+            pm2.then(() => ends.push(2))
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.deepEqual(ends, [], '關閉尚未完成')
+            assert.ok(pmRe === pm1, '關閉途中再呼叫')
+            release()
+            await Promise.all([pm1, pm2])
+            assert.equal(nClose, 1)
+            assert.equal(await si.close(), undefined)
+            assert.equal(nClose, 1)
+        })
+
+        it('L5 init()匯入model失敗者之close: 沒有可關閉者, 每次皆resolve', async function() {
+            let si = await mk({ cl: 'no_such_model' }).w.init()
+            assert.equal(await si.close(), undefined)
+            assert.equal(await si.close(), undefined)
         })
 
     })

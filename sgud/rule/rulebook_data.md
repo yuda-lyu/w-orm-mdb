@@ -46,7 +46,7 @@
 | 字串,DATE/DATEONLY 欄,**純日期** `yyyy-MM-dd` | 驗曆法(第 846 項起由 wsemi `isday` 判定)與年後**原樣交 Jet**;不合者整批 reject(原 Jet 3464) |
 | 字串,DATE/DATEONLY 欄,**ISO 8601 含 `Z` 或 `±hh:mm`/`±hhmm`**(`T` 或空格分隔,秒必有,小數秒任意位) | 驗曆法(牆鐘部分,第 846 項起由 wsemi `istime` 判定)後轉為 Date(瞬間無歧義),再依 R-DATE-01(**本地年,非字串字面年、非 UTC 年**);通過者以 Date 寫入(本地分量)。偏移不合法(`+24:00`、`+08:60`)由 V8 回 Invalid Date 而拒收。原為 Jet 3464 |
 | 字串,DATE/DATEONLY 欄,**其餘寫法** | 不逐一列舉文法,改掃**獨立數字串**(先 NFKC,全形數字轉半形):任一達 3 位以上而值 < 100(零填充之年份如 `0050`、`050`、`００５０`)→ 整批 reject;年在前/在後之 5 位以上年份 → reject(外審 opus F1:`0050年6月15日`、`June 15, 0050`、`15-Jun-0050`、`0050-06`、`15.06.0050`〔被讀成時間 1899-12-30T15:06:50〕等 47 種寫法對真 Jet 實測〔`tmp/run02/s1-strings.mjs`〕,凡含零填充小年份者皆被靜默改年或錯讀)。**兩位數年**(`6/15/50`、`50-06-15`,Jet 文件化寫法)與合法 3 位數以上年份(`100-01-01`、`01/01/0100`)、`2026年6月15日`、`15 Jun 2026` 等**交 Jet 原樣**;純數字串(`45000`、`20260615`)Jet 本即報 3464,亦原樣 |
-| 非 Date 物件,DATE/DATEONLY 欄(`new String('0050-06-15')`、`['0050-06-15']`、`{toString(){…}}`) | `escVal` 以 `String(v)` 當字串寫出,故預檢**取同一字串**(僅呼叫一次)依上列各列判定,並**以該原始字串取代原值**(檢查之值即使用之值;外審 opus F2、argon);`String(v)` 拋錯者(無原型物件)視為不可寫入。順帶:`new Boolean(false)` 於 DATE 欄不再被寫成 `True`,改為字串 `'false'`(Jet 3464) |
+| 非 Date 物件,DATE/DATEONLY 欄(`new String('0050-06-15')`、`{toString(){…}}`;陣列與沒有自己之文字寫法之物件已先依 R-VALFORM 拒絕,不到達此處) | `escVal` 以 `String(v)` 當字串寫出,故預檢**取同一字串**(僅呼叫一次)依上列各列判定,並**以該原始字串取代原值**(檢查之值即使用之值;外審 opus F2、argon);`String(v)` 拋錯者(無原型物件)視為不可寫入。順帶:`new Boolean(false)` 於 DATE 欄不再被寫成 `True`,改為字串 `'false'`(Jet 3464) |
 | 字串,**非** DATE/DATEONLY 欄 | 不處理(文字欄原樣;Date 仍檢,見第一列) |
 | 數值、布林、`null`/`undefined` | 交 Jet 或略過(現況行為不變;見 LD2) |
 
@@ -73,7 +73,7 @@
 | # | 內容 |
 |---|---|
 | LD1 | 毫秒截斷:Jet 不收含小數秒之字串與常值,寫入含毫秒之 Date 後 `select({d: 同一 Date})` 回空(O4);O1 的字串正規化亦捨去小數秒 |
-| LD2 | DATE 欄收數值/布林:交 Jet 當 OLE 序號靜默接受(`true`→1899-12-29、`40000`→2009-07-06;epoch 毫秒報 3464),與 reladb(epoch 毫秒)不一致;非 DATE 欄之 `new Boolean(false)` 被寫成 `True`(O3;DATE 欄之 Boolean 物件已改為字串 `'false'`) |
+| LD2 | DATE 欄收數值/布林:交 Jet 當 OLE 序號靜默接受(`true`→1899-12-29、`40000`→2009-07-06;epoch 毫秒報 3464),與 reladb(epoch 毫秒)不一致;布林之包裝物件(`new Boolean(false)`)以文字 `'false'` 寫出:文字欄存為 `false`,數值、布林、DATE 欄由 Jet 以型別不符拒絕 |
 | LD3 | `save` 更新路徑對含日期欄之列,`nModified` 恆為 1(`isEqual` 比 Date/正規化字串與 Jet 字串永不相等;資料庫實際未變)(O2)。**O1 後新增後果**:`select` 取出之列原樣 `save` 原為 `ok:0`(Jet 3464),現為成功且 `nModified:1`(即使整列未改);日期值不變 |
 | LD4 | **(已解,第 319 項,見 `rulebook_open.md` R-OPEN)** 原:`useStable:false` 高併發下偶發 Jet 3031(`Not a valid password.`)與「Cannot open database ''」(480 次 select 中 2 次;`selectByPk` × 8 並行偶發),不在 `jet.mjs` 重試白名單(3734、3050)內(O6);原記「測試因此不要求並行呼叫皆成功」與測試實況不符(`unit-concurrency`、`unit-instance-lifecycle` 要求全成功,故機率性紅)。現:3031、3049(即「Cannot open database ''」)、3045、3356 與 3734、3050 同列重試白名單(開啟失敗且零語句已執行者整批重試,至多 8 次),並行呼叫皆成功成立;代價為永久性之此類失敗(如真實錯誤密碼)回報由約 0.33 秒變約 3.4 秒(R-OPEN LO2) |
 | LD5 | **字串預檢依 model 欄型**(`type.key` 為 DATE/DATEONLY):model 把 Jet DATETIME 欄宣告為 TIME 或 STRING 時字串不預檢,`'0050-06-15'` 照舊被 Jet 靜默改年(外審 opus F3);model 須如實宣告。Date 物件不受此限(任何欄位皆檢)。根治需由 exe 回傳實際欄型 |
@@ -163,7 +163,7 @@
 |---|---|
 | LWF1 | **Jet 排序規則弱相等(D4,只文件化)**:Jet 字串等值忽略大小寫、尾端空白、全半形、假名與增補平面字元,良構字串亦相等——`'a'`、`'a'+emoji`、`'a'+U+FFFD` 為同一主鍵(實測:`selectByPk('a'+emoji)` 命中 `'a'`,`del({id:'a'+emoji})` 刪掉 `'a'`;`insert` 之第二筆視為已存在)。與大小寫同屬設計(R-PK-00),`createStorage` 不改;README 載明 |
 | LWF2 | `new String(…)` 包裝物件:`chkOrmData` 以其字串值檢核,寫入時 `escVal` 以 `String(v)` 取為原始字串(Jet 只存文字,讀回為一般字串,與 lmdb/mongodb 之「不改存放形式」不同,README 已更正)。主鍵之包裝物件依 R-PK 拆包 |
-| LWF3 | `toJSON`/自訂 `toString` 之輸出不經 `chkOrmData`;若流入 SQL 文字則由 `escVal` 最後防線拒收(整批 reject,訊息無路徑) |
+| LWF3 | 自訂 `toString` 之輸出不經 `chkOrmData`;文字欄之此類物件已依 R-VALFORM 拒絕,數值、日期、布林欄者流入 SQL 文字時由 `escVal` 最後防線拒收(整批 reject,訊息無路徑) |
 | LWF4 | 值之 NUL 不屬共用檢核:Jet 對含 NUL 之 SQL 文字報語法錯 3075(`insert`/`insertBulk` 整批 reject,`save` 該筆 `ok:0`),訊息為 Jet 之原文,不是共用詞彙 |
 | LWF5 | 既有資料不遷移(D8):修正前寫入之孤立代理碼元已被橋接改寫為 U+FFFD,無從還原;README 載明檢出法(含 U+FFFD 之列)與以 Jet 弱相等為由之 `del` 注意事項 |
 | LWF6 | 自有可列舉而非 model 欄之屬性不寫入,其字串含孤立代理者亦拒收(檢核在取欄之前;同 postgresql);繼承之屬性不檢核、不寫入 |
@@ -187,7 +187,7 @@
 
 ## R-LIFE 實例生命週期:sequelize 之持有與關閉(2026-10-20,第 79 項③;LW7 已解)
 
-- `initAdodb` 回傳之實例**自帶**其 sequelize(區域變數),`close` 只關閉**自己的**,以旗標保證冪等;不再有實例層(閉包)共用之 `sequelize` 變數,也沒有共用的 `closeSequelize`。
+- `initAdodb` 回傳之實例**自帶**其 sequelize(區域變數),`close` 只關閉**自己的**且只關閉一次,每次皆回傳同一個 Promise(R-LIFE-06,`rulebook_io.md`);不再有實例層(閉包)共用之 `sequelize` 變數,也沒有共用的 `closeSequelize`。
 - 7 個函數於 `finally` 關閉(經 `closeSi`;關閉失敗不改變結果,見 `rulebook_io.md` 之 R-LIFE-05),條件不變(`select`/`delAll` 為 `inited`,其餘為 `instance === null`);壞 find 不初始化(R-WL-01)不變。
 - `initSequelize`(`queryMemory.mjs`)匯入 model 失敗時,先關閉自己剛建的 sequelize 再 reject(原每次失敗漏關 1 個)。
 - 事實(審計 run01):被漏關的僅 Sequelize 物件(主實例只 `importModels` 取 `rawAttributes`,從未查詢,故從未開啟 sqlite3 連線;真正開連線的是 `queryMemory` 內每次呼叫自建並於 `finally` 關閉之實例),sqlite3 連線開 = 關(39 格全測)、無行程、可自行結束、GC 後堆積不成長;原漏關數 = 並行數 − 1。
